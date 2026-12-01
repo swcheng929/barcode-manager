@@ -304,6 +304,11 @@
     </div>
   </div>
 
+  <!-- Toast 複製提示 -->
+  <div id="copyToast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10001] hidden px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-xl pointer-events-none transition-opacity">
+    ✓ 已複製條碼內容
+  </div>
+
   <!-- 自製確認刪除視窗 -->
   <div id="confirmModal" class="fixed inset-0 z-[10000] bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
@@ -924,9 +929,18 @@
               <span class="text-xs ${expInfo.badgeClass}">${escapeHtml(expInfo.text)}</span>
             </div>
             <div class="flex items-center gap-1 shrink-0" data-actions="true">
-              <button type="button" data-act="pin" class="p-2 rounded-lg hover:bg-slate-800 ${item.pinned ? 'text-amber-400' : 'text-slate-500'}" title="置頂">★</button>
-              <button type="button" data-act="edit" class="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white" title="編輯">✎</button>
-              <button type="button" data-act="del" class="p-2 rounded-lg hover:bg-slate-800 text-rose-400 hover:text-rose-300" title="刪除">🗑</button>
+              <button type="button" data-act="copy1" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 transition" title="${hasTwo ? '複製第一段條碼' : '複製條碼'}">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                <span>${hasTwo ? '複製1' : '複製'}</span>
+              </button>
+              ${hasTwo ? `
+              <button type="button" data-act="copy2" class="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1 transition" title="複製第二段條碼">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                <span>複製2</span>
+              </button>` : ''}
+              <button type="button" data-act="pin" class="p-1.5 rounded-lg hover:bg-slate-800 ${item.pinned ? 'text-amber-400' : 'text-slate-500'}" title="置頂">★</button>
+              <button type="button" data-act="edit" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white" title="編輯">✎</button>
+              <button type="button" data-act="del" class="p-1.5 rounded-lg hover:bg-slate-800 text-rose-400 hover:text-rose-300" title="刪除">🗑</button>
             </div>
           </div>
           <h3 class="text-base font-bold text-white mb-0.5">${escapeHtml(item.title || '未命名條碼')}</h3>
@@ -948,6 +962,9 @@
         `;
 
         card.querySelector('[data-actions="true"]').addEventListener('click', e => e.stopPropagation());
+        card.querySelector('[data-act="copy1"]').addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code, hasTwo ? '第一段' : '條碼'); });
+        const copy2Btn = card.querySelector('[data-act="copy2"]');
+        if (copy2Btn) copy2Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code2, '第二段'); });
         card.querySelector('[data-act="pin"]').addEventListener('click', e => { e.stopPropagation(); togglePin(item.id); });
         card.querySelector('[data-act="edit"]').addEventListener('click', e => { e.stopPropagation(); openEditModal(item.id); });
         card.querySelector('[data-act="del"]').addEventListener('click', e => { e.stopPropagation(); deleteCard(item.id); });
@@ -959,6 +976,38 @@
           drawBarcodeToElements(item.code2, item.format2, document.getElementById(`card-svg2-${item.id}`), document.getElementById(`card-qr2-${item.id}`), 56, 1.8, item.qrImage2 || '');
         }
       });
+    }
+
+    function copyCodeText(text, label = '') {
+      if (!text) return;
+      const showToast = () => {
+        const toast = document.getElementById('copyToast');
+        if (!toast) return;
+        toast.textContent = `✓ 已複製${label ? label + '：' : '：'}${text}`;
+        toast.classList.remove('hidden');
+        clearTimeout(window.__copyToastTimer);
+        window.__copyToastTimer = setTimeout(() => toast.classList.add('hidden'), 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(showToast).catch(() => {
+          fallbackCopyText(text);
+          showToast();
+        });
+      } else {
+        fallbackCopyText(text);
+        showToast();
+      }
+    }
+
+    function fallbackCopyText(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
     }
 
     function togglePin(id) {
@@ -1043,14 +1092,26 @@
       const hasTwo = Boolean(item.code2 && item.code2.trim());
       const container = document.getElementById('fsBarcodesContainer');
       container.innerHTML = `
-        <div class="w-full p-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center">
-          ${hasTwo ? '<div class="text-xs font-extrabold text-blue-600 mb-1">① 第一段條碼</div>' : ''}
+        <div class="w-full p-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-extrabold text-blue-600">${hasTwo ? '① 第一段條碼' : ''}</span>
+            <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '${hasTwo ? '第一段' : '條碼'}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+              複製條碼號碼
+            </button>
+          </div>
           <svg id="fs-svg1" class="barcode-svg"></svg>
           <div id="fs-qr1" class="hidden qr-box"></div>
         </div>
         ${hasTwo ? `
-          <div class="w-full p-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center">
-            <div class="text-xs font-extrabold text-amber-600 mb-1">② 第二段條碼</div>
+          <div class="w-full p-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-extrabold text-amber-600">② 第二段條碼</span>
+              <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code2, '第二段')" class="px-3 py-1.5 rounded-xl bg-amber-600 active:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                複製第二段號碼
+              </button>
+            </div>
             <svg id="fs-svg2" class="barcode-svg"></svg>
             <div id="fs-qr2" class="hidden qr-box"></div>
           </div>
