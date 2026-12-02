@@ -11,6 +11,6 @@ jobs:
       - name: Query barcode_vault table
         run: |
           curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" \
-            -X GET "${{ secrets.SUPABASE_URL }}/rest/v1/barcode_vault?select=user_id&limit=1" \
-            -H "apikey: ${{ secrets.SUPABASE_KEY }}" \
-            -H "Authorization: Bearer ${{ secrets.SUPABASE_KEY }}"
+            -X GET "https://xrfjxnhksmqpwmpedbfl.supabase.co/rest/v1/barcode_vault?select=user_id&limit=1" \
+            -H "apikey: sb_publishable_PfRIkVIlDQWSFMDfClvlQw_2EuRE2LK" \
+            -H "Authorization: Bearer sb_publishable_PfRIkVIlDQWSFMDfClvlQw_2EuRE2LK"
