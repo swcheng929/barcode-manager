@@ -890,6 +890,29 @@
           qrContainerEl.appendChild(fallbackDiv);
         }
       } else {
+        // 若有從原圖精準裁切並銳化的原始一維條碼圖，直接顯示原圖（線條粗細、壓縮模式 100% 與原圖一模一樣！）
+        if (qrImageDataUrl && qrContainerEl) {
+          if (svgEl) svgEl.classList.add('hidden');
+          qrContainerEl.classList.remove('hidden');
+          qrContainerEl.innerHTML = '';
+          const img = document.createElement('img');
+          img.src = qrImageDataUrl;
+          img.alt = code || 'Barcode';
+          img.style.maxHeight = Math.max(62, Math.round(height * 1.15)) + 'px';
+          img.style.maxWidth = '100%';
+          img.style.width = 'auto';
+          img.style.height = 'auto';
+          img.style.objectFit = 'contain';
+          img.style.imageRendering = 'pixelated';
+          qrContainerEl.appendChild(img);
+          if (code) {
+            const textTag = document.createElement('div');
+            textTag.className = 'text-xs font-mono font-bold text-slate-900 mt-1 tracking-wider';
+            textTag.textContent = code;
+            qrContainerEl.appendChild(textTag);
+          }
+          return;
+        }
         if (qrContainerEl) qrContainerEl.classList.add('hidden');
         if (svgEl) {
           svgEl.classList.remove('hidden');
@@ -1297,7 +1320,7 @@
       const box1 = document.getElementById('previewBox1');
       if (c1) {
         box1.classList.remove('hidden');
-        drawBarcodeToElements(c1, f1, document.getElementById('previewSvg1'), document.getElementById('previewQr1'), 54, 1.8, f1 === 'QR' ? currentModalQrImg1 : '');
+        drawBarcodeToElements(c1, f1, document.getElementById('previewSvg1'), document.getElementById('previewQr1'), 54, 1.8, currentModalQrImg1);
       } else {
         box1.classList.add('hidden');
       }
@@ -1307,7 +1330,7 @@
       const box2 = document.getElementById('previewBox2');
       if (c2) {
         box2.classList.remove('hidden');
-        drawBarcodeToElements(c2, f2, document.getElementById('previewSvg2'), document.getElementById('previewQr2'), 54, 1.8, f2 === 'QR' ? currentModalQrImg2 : '');
+        drawBarcodeToElements(c2, f2, document.getElementById('previewSvg2'), document.getElementById('previewQr2'), 54, 1.8, currentModalQrImg2);
       } else {
         box2.classList.add('hidden');
       }
@@ -1326,8 +1349,8 @@
       const code2 = document.getElementById('inputCode2').value.trim();
       const format2 = document.getElementById('inputFormat2').value;
       const note = document.getElementById('inputNote').value.trim();
-      const qrImage = format === 'QR' ? currentModalQrImg1 : '';
-      const qrImage2 = format2 === 'QR' ? currentModalQrImg2 : '';
+      const qrImage = currentModalQrImg1 || '';
+      const qrImage2 = currentModalQrImg2 || '';
 
       if (!code) {
         showScanBanner('請先輸入或掃描條碼內容再儲存！', 'warn');
@@ -1397,7 +1420,7 @@
             document.getElementById('inputTitle').value = document.getElementById('inputCategory').value;
           }
           updateFormPreview(false);
-          showScanBanner(`已自動偵測到 1 組${detected[0].format === 'QR' ? ' QR Code（完整保留原始方格花紋）' : '條碼'}（${detected[0].value}）！`, 'success');
+          showScanBanner(`已自動偵測到 1 組${detected[0].format === 'QR' ? ' QR Code（完整保留原圖）' : (detected[0].qrImage ? '條碼（完整保留原圖線條）' : '條碼')}（${detected[0].value}）！`, 'success');
         } else {
           showSecondBarcode();
           currentModalQrImg1 = detected[0].qrImage || '';
@@ -1406,11 +1429,14 @@
           document.getElementById('inputFormat1').value = detected[0].format;
           document.getElementById('inputCode2').value = detected[1].value;
           document.getElementById('inputFormat2').value = detected[1].format;
+          const hasBothTypes = (detected[0].format === 'QR') !== (detected[1].format === 'QR');
           if (!document.getElementById('inputTitle').value) {
-            document.getElementById('inputTitle').value = '7-11 雙條碼商品卡';
+            document.getElementById('inputTitle').value = hasBothTypes ? document.getElementById('inputCategory').value : '7-11 雙條碼商品卡';
           }
           updateFormPreview(false);
-          showScanBanner(`已自動偵測到 2 段條碼（第一段：${detected[0].value} / 第二段：${detected[1].value}）！`, 'success');
+          const label0 = detected[0].format === 'QR' ? 'QR Code' : '條碼';
+          const label1 = detected[1].format === 'QR' ? 'QR Code' : '條碼';
+          showScanBanner(`已同時偵測到 ${label0} 與 ${label1}（${detected[0].value}），兩者皆已完整保留原圖並呈現！`, 'success');
         }
       } catch (err) {
         console.error('Image load error:', err);
@@ -1462,34 +1488,33 @@
       return 'CODE128';
     }
 
-    function buildPaddedCanvas(drawable, sx, sy, sw, sh, targetWidth, mode = 'normal') {
+    function buildPaddedCanvas(drawable, sx, sy, sw, sh, targetWidth, mode = 'normal', padX = 72, padY = 36) {
       const scale = targetWidth / Math.max(sw, 1);
       const dw = Math.max(40, Math.round(sw * scale));
       const dh = Math.max(40, Math.round(sh * scale));
-      const pad = 28;
 
       const canvas = document.createElement('canvas');
-      canvas.width = dw + pad * 2;
-      canvas.height = dh + pad * 2;
+      canvas.width = dw + padX * 2;
+      canvas.height = dh + padY * 2;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.imageSmoothingEnabled = mode === 'normal';
-      ctx.drawImage(drawable.source, sx, sy, sw, sh, pad, pad, dw, dh);
+      ctx.drawImage(drawable.source, sx, sy, sw, sh, padX, padY, dw, dh);
 
       if (mode === 'threshold') {
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const d = imgData.data;
         for (let i = 0; i < d.length; i += 4) {
           const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-          const v = lum < 165 ? 0 : 255;
+          const v = lum < 175 ? 0 : 255;
           d[i] = v;
           d[i + 1] = v;
           d[i + 2] = v;
         }
         ctx.putImageData(imgData, 0, 0);
       }
-      return { canvas, ctx, scale, pad };
+      return { canvas, ctx, scale, pad: padY };
     }
 
     async function scanSingleCanvas(canvas, ctx, sy, scale, pad, rawCandidates, scanMode = 'both') {
@@ -1499,6 +1524,9 @@
           const qr = window.jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
           if (qr && qr.data) {
             const topY = qr.location ? Math.max(0, (qr.location.topLeftCorner.y - pad) / scale) : 0;
+            const bottomY = qr.location
+              ? Math.max(topY + 40, (Math.max(qr.location.bottomLeftCorner.y, qr.location.bottomRightCorner.y) - pad) / scale)
+              : topY + 80;
             let croppedQrUrl = '';
             if (qr.location) {
               try {
@@ -1538,7 +1566,8 @@
               format: 'QR',
               qrImage: croppedQrUrl,
               y: sy + topY,
-              h: 60,
+              bottomY: sy + bottomY,
+              h: bottomY - topY,
               source: 'jsqr'
             });
           }
@@ -1594,8 +1623,11 @@
               hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [
                 window.ZXing.BarcodeFormat.CODE_128,
                 window.ZXing.BarcodeFormat.CODE_39,
+                window.ZXing.BarcodeFormat.CODE_93,
                 window.ZXing.BarcodeFormat.EAN_13,
                 window.ZXing.BarcodeFormat.EAN_8,
+                window.ZXing.BarcodeFormat.UPC_A,
+                window.ZXing.BarcodeFormat.UPC_E,
                 window.ZXing.BarcodeFormat.ITF,
                 window.ZXing.BarcodeFormat.CODABAR
               ]);
@@ -1619,33 +1651,373 @@
       }
     }
 
+    function rotateCanvas90(srcCanvas) {
+      const rot = document.createElement('canvas');
+      rot.width = srcCanvas.height;
+      rot.height = srcCanvas.width;
+      const rctx = rot.getContext('2d', { willReadFrequently: true });
+      rctx.fillStyle = '#ffffff';
+      rctx.fillRect(0, 0, rot.width, rot.height);
+      rctx.translate(rot.width / 2, rot.height / 2);
+      rctx.rotate(Math.PI / 2);
+      rctx.drawImage(srcCanvas, -srcCanvas.width / 2, -srcCanvas.height / 2);
+      return { canvas: rot, ctx: rctx };
+    }
+
+    // ====== 內建抗鋸齒補償一維條碼像素級解碼器（專治手機截圖 JPEG 壓縮導致黑條變細的問題） ======
+    const CODE128_PATTERNS = [
+      "212222","222122","222221","121223","121322","131222","122213","122312","132212","221213",
+      "221312","231212","112232","122132","122231","113222","123122","123221","223211","221132",
+      "221231","213212","223112","312131","311222","321122","321221","312212","322112","322211",
+      "212123","212321","232121","111323","131123","131321","112313","132113","132311","211313",
+      "231113","231311","112133","112331","132131","113123","113321","133121","313121","211331",
+      "231131","213113","213311","213131","311123","311321","331121","312113","312311","332111",
+      "314111","221411","431111","111224","111422","121124","121421","141122","141221","112214",
+      "112412","122114","122411","142112","142211","241211","221114","413111","241112","134111",
+      "111242","121142","121241","114212","124112","124211","411212","421112","421211","212141",
+      "214121","412121","111143","111341","131141","114113","114311","411113","411311","113141",
+      "114131","311141","411131","211412","211214","211232","2331112"
+    ];
+
+    const CODE39_MAP = {
+      "111221211":"0","211211112":"1","112211112":"2","212211111":"3","111221112":"4",
+      "211221111":"5","112221111":"6","111211212":"7","211211211":"8","112211211":"9",
+      "211112112":"A","112112112":"B","212112111":"C","111122112":"D","211122111":"E",
+      "112122111":"F","111112212":"G","211112211":"H","112112211":"I","111122211":"J",
+      "211111122":"K","112111122":"L","212111121":"M","111121122":"N","211121121":"O",
+      "112121121":"P","111111222":"Q","211111221":"R","112111221":"S","111121221":"T",
+      "221111112":"U","122111112":"V","222111111":"W","121121112":"X","221121111":"Y",
+      "122121111":"Z","121111212":"-","221111211":".","122111211":" ","121121211":"*",
+      "121212111":"$","121211121":"/","121112121":"+","111212121":"%"
+    };
+
+    function decodeCode128Runs(widths) {
+      if (widths.length < 19 || (widths.length - 7) % 6 !== 0) return null;
+      const numSyms = (widths.length - 7) / 6;
+      const totalMods = numSyms * 11 + 13;
+      let totalPx = 0;
+      for (let i = 0; i < widths.length; i++) totalPx += widths[i];
+      const unit = totalPx / totalMods;
+      if (unit < 1.1) return null;
+
+      for (let biasStep = -5; biasStep <= 5; biasStep++) {
+        const bias = biasStep * 0.075 * unit;
+        const matchPat = (offset, isStop) => {
+          const len = isStop ? 7 : 6;
+          let bestIdx = -1, bestErr = 999;
+          for (let idx = 0; idx < CODE128_PATTERNS.length; idx++) {
+            if (isStop !== (idx === 106)) continue;
+            const pat = CODE128_PATTERNS[idx];
+            let err = 0;
+            for (let j = 0; j < len; j++) {
+              const adjW = widths[offset + j] + (j % 2 === 0 ? bias : -bias);
+              const expW = (pat.charCodeAt(j) - 48) * unit;
+              err += Math.abs(adjW - expW) / unit;
+            }
+            if (err < bestErr) {
+              bestErr = err;
+              bestIdx = idx;
+            }
+          }
+          return bestErr < 1.38 ? bestIdx : -1;
+        };
+
+        const sc = matchPat(0, false);
+        if (sc !== 103 && sc !== 104 && sc !== 105) continue;
+        if (matchPat(widths.length - 7, true) !== 106) continue;
+
+        const codes = [sc];
+        let ok = true;
+        for (let pos = 6; pos < widths.length - 7; pos += 6) {
+          const c = matchPat(pos, false);
+          if (c < 0) { ok = false; break; }
+          codes.push(c);
+        }
+        if (!ok) continue;
+
+        const checkDigit = codes[codes.length - 1];
+        let sum = codes[0];
+        for (let i = 1; i < codes.length - 1; i++) {
+          sum += i * codes[i];
+        }
+        if ((sum % 103) !== checkDigit) continue;
+
+        let mode = sc === 103 ? 'A' : (sc === 104 ? 'B' : 'C');
+        let out = '';
+        for (let i = 1; i < codes.length - 1; i++) {
+          const c = codes[i];
+          if (mode === 'C') {
+            if (c === 100) mode = 'B';
+            else if (c === 101) mode = 'A';
+            else if (c < 100) out += (c < 10 ? '0' + c : String(c));
+          } else if (mode === 'B') {
+            if (c === 99) mode = 'C';
+            else if (c === 101) mode = 'A';
+            else if (c < 95) out += String.fromCharCode(c + 32);
+          } else if (mode === 'A') {
+            if (c === 99) mode = 'C';
+            else if (c === 100) mode = 'B';
+            else if (c < 64) out += String.fromCharCode(c + 32);
+            else if (c < 96) out += String.fromCharCode(c - 64);
+          }
+        }
+        if (out.length >= 2) return out;
+      }
+      return null;
+    }
+
+    function decodeCode39Runs(widths) {
+      if (widths.length < 29 || (widths.length + 1) % 10 !== 0) return null;
+      const numChars = (widths.length + 1) / 10;
+      let out = '';
+      for (let c = 0; c < numChars; c++) {
+        const off = c * 10;
+        const slice = widths.slice(off, off + 9);
+        const sorted = [...slice].sort((a, b) => a - b);
+        const thresh = (sorted[5] + sorted[6]) / 2;
+        if (sorted[6] < sorted[5] * 1.35) return null;
+        let pat = '';
+        for (let j = 0; j < 9; j++) pat += slice[j] > thresh ? '2' : '1';
+        const ch = CODE39_MAP[pat];
+        if (!ch) return null;
+        if ((c === 0 || c === numChars - 1) && ch !== '*') return null;
+        if (c > 0 && c < numChars - 1) {
+          if (ch === '*') return null;
+          out += ch;
+        }
+      }
+      return out.length >= 2 ? out : null;
+    }
+
+    function crop1DBarcodeFromCanvas(srcCanvas, x1, x2, hitY, th = 165) {
+      try {
+        const w = srcCanvas.width;
+        const h = srcCanvas.height;
+        const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+        const img = ctx.getImageData(0, 0, w, h).data;
+        const cx1 = Math.max(0, Math.floor(x1));
+        const cx2 = Math.min(w - 1, Math.ceil(x2));
+        if (cx2 - cx1 < 40) return '';
+
+        const rowHasBars = (ry) => {
+          if (ry < 0 || ry >= h) return false;
+          let transitions = 0;
+          let prev = 0;
+          const off = ry * w * 4;
+          for (let x = cx1; x <= cx2; x++) {
+            const p = off + x * 4;
+            const b = (0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2]) < th ? 1 : 0;
+            if (b !== prev) { transitions++; prev = b; }
+          }
+          return transitions >= 18;
+        };
+
+        let topY = hitY;
+        while (topY > 1 && rowHasBars(topY - 1)) topY--;
+        let botY = hitY;
+        while (botY < h - 2 && rowHasBars(botY + 1)) botY++;
+        if (botY - topY < 16) return '';
+
+        const padX = Math.max(24, Math.round((cx2 - cx1) * 0.06));
+        const padY = 12;
+        const cw = (cx2 - cx1 + 1) + padX * 2;
+        const ch = (botY - topY + 1) + padY * 2;
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = cw;
+        outCanvas.height = ch;
+        const octx = outCanvas.getContext('2d');
+        octx.fillStyle = '#ffffff';
+        octx.fillRect(0, 0, cw, ch);
+        octx.imageSmoothingEnabled = false;
+        octx.drawImage(srcCanvas, cx1, topY, cx2 - cx1 + 1, botY - topY + 1, padX, padY, cx2 - cx1 + 1, botY - topY + 1);
+
+        // 純黑白銳化處理，確保原圖線條邊緣極度清晰、掃描槍秒讀
+        const oData = octx.getImageData(0, 0, cw, ch);
+        const od = oData.data;
+        for (let i = 0; i < od.length; i += 4) {
+          const lum = 0.299 * od[i] + 0.587 * od[i + 1] + 0.114 * od[i + 2];
+          const v = lum < th ? 0 : 255;
+          od[i] = v; od[i + 1] = v; od[i + 2] = v; od[i + 3] = 255;
+        }
+        octx.putImageData(oData, 0, 0);
+        return outCanvas.toDataURL('image/png');
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function scanPixelsFor1DBarcodes(drawable, rawCandidates) {
+      const targetW = Math.min(1200, Math.max(800, drawable.width));
+      const scale = targetW / Math.max(drawable.width, 1);
+      const dw = Math.round(drawable.width * scale);
+      const dh = Math.round(drawable.height * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = dw;
+      canvas.height = dh;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, dw, dh);
+      ctx.drawImage(drawable.source, 0, 0, dw, dh);
+      const imgData = ctx.getImageData(0, 0, dw, dh).data;
+
+      const thresholds = [135, 160, 185];
+      const stepY = Math.max(3, Math.floor(dh / 140));
+      const croppedCache = {};
+
+      for (let y = 10; y < dh - 10; y += stepY) {
+        const rowOffset = y * dw * 4;
+        for (const th of thresholds) {
+          const runs = [];
+          let cur = (0.299 * imgData[rowOffset] + 0.587 * imgData[rowOffset + 1] + 0.114 * imgData[rowOffset + 2]) < th ? 1 : 0;
+          let cnt = 1;
+          let startX = 0;
+          for (let x = 1; x < dw; x++) {
+            const p = rowOffset + x * 4;
+            const b = (0.299 * imgData[p] + 0.587 * imgData[p + 1] + 0.114 * imgData[p + 2]) < th ? 1 : 0;
+            if (b === cur) {
+              cnt++;
+            } else {
+              runs.push([cur, cnt, startX, x - 1]);
+              cur = b;
+              cnt = 1;
+              startX = x;
+            }
+          }
+          runs.push([cur, cnt, startX, dw - 1]);
+
+          // 找出被左右大片留白（>= 12px）包圍的連續條碼區段（排除 QR Code 周圍複雜區塊）
+          for (let i = 0; i < runs.length; i++) {
+            if (runs[i][0] === 0 && runs[i][1] >= 12) {
+              let endIdx = i + 1;
+              while (endIdx < runs.length && !(runs[endIdx][0] === 0 && runs[endIdx][1] >= 12)) {
+                endIdx++;
+              }
+              if (endIdx < runs.length && (endIdx - (i + 1)) >= 19) {
+                const seg = runs.slice(i + 1, endIdx);
+                if (seg[0][0] === 1 && seg[seg.length - 1][0] === 1) {
+                  const widths = seg.map(s => s[1]);
+                  const segX1 = seg[0][2];
+                  const segX2 = seg[seg.length - 1][3];
+                  const val128 = decodeCode128Runs(widths);
+                  if (val128) {
+                    if (!croppedCache[val128]) {
+                      croppedCache[val128] = crop1DBarcodeFromCanvas(canvas, segX1, segX2, y, th);
+                    }
+                    rawCandidates.push({
+                      value: val128,
+                      format: 'CODE128',
+                      qrImage: croppedCache[val128] || '',
+                      y: y / scale,
+                      bottomY: (y + 30) / scale,
+                      h: 40,
+                      source: 'builtin-128'
+                    });
+                    break;
+                  }
+                  const val39 = decodeCode39Runs(widths);
+                  if (val39) {
+                    if (!croppedCache[val39]) {
+                      croppedCache[val39] = crop1DBarcodeFromCanvas(canvas, segX1, segX2, y, th);
+                    }
+                    rawCandidates.push({
+                      value: val39,
+                      format: 'CODE39',
+                      qrImage: croppedCache[val39] || '',
+                      y: y / scale,
+                      bottomY: (y + 30) / scale,
+                      h: 40,
+                      source: 'builtin-39'
+                    });
+                    break;
+                  }
+                }
+              }
+              i = endIdx - 1;
+            }
+          }
+        }
+      }
+    }
+
     async function detectBarcodesSmart(drawable) {
       const rawCandidates = [];
 
+      // 第零階段：內建抗鋸齒補償像素級一維條碼掃描（直接解碼 CODE 128 與 CODE 39）
+      try {
+        scanPixelsFor1DBarcodes(drawable, rawCandidates);
+      } catch (e) {}
+
+      // 第一階段：全圖掃描（同時抓取 QR Code 與其精確座標）
       const fullConfigs = [
-        { targetW: Math.min(1200, Math.max(700, drawable.width)), mode: 'normal' },
+        { targetW: Math.min(1200, Math.max(850, drawable.width)), mode: 'normal' },
         { targetW: 1100, mode: 'threshold' }
       ];
       for (const cfg of fullConfigs) {
-        const { canvas, ctx, scale, pad } = buildPaddedCanvas(drawable, 0, 0, drawable.width, drawable.height, cfg.targetW, cfg.mode);
+        const { canvas, ctx, scale, pad } = buildPaddedCanvas(drawable, 0, 0, drawable.width, drawable.height, cfg.targetW, cfg.mode, 72, 36);
         await scanSingleCanvas(canvas, ctx, 0, scale, pad, rawCandidates, 'both');
       }
 
-      const uniqueFull = deduplicateAndFilter(rawCandidates, drawable.height);
-      if (uniqueFull.length < 2) {
-        const subRegions = [
-          { y: 0.00, h: 0.55, mode: 'normal', scanMode: 'both' },
-          { y: 0.42, h: 0.58, mode: 'threshold', scanMode: '1d' },
-          { y: 0.50, h: 0.50, mode: 'normal', scanMode: 'both' },
-          { y: 0.25, h: 0.55, mode: 'threshold', scanMode: '1d' }
-        ];
-        for (const reg of subRegions) {
-          const sy = Math.floor(drawable.height * reg.y);
-          const sh = Math.max(30, Math.floor(drawable.height * reg.h));
-          const { canvas, ctx, scale, pad } = buildPaddedCanvas(drawable, 0, sy, drawable.width, sh, 1100, reg.mode);
-          await scanSingleCanvas(canvas, ctx, sy, scale, pad, rawCandidates, reg.scanMode);
+      const afterFull = deduplicateAndFilter(rawCandidates, drawable.height);
+      const qrCandidate = afterFull.find(c => c.format === 'QR');
+      const has1D = afterFull.some(c => c.format !== 'QR');
+
+      if (qrCandidate && has1D) {
+        return afterFull;
+      }
+
+      // 第二階段：若已定位到 QR Code，直接鎖定「QR Code 正下方到圖片底部」的專屬區域，排除上方 QR 干擾並補足左右純白靜音區
+      if (qrCandidate && qrCandidate.bottomY) {
+        const belowStart = Math.min(drawable.height - 30, Math.floor(qrCandidate.bottomY + Math.max(8, drawable.height * 0.015)));
+        const belowHeight = drawable.height - belowStart;
+        if (belowHeight > 30) {
+          const subBands = [
+            { yOff: 0.00, hRatio: 0.72 },
+            { yOff: 0.08, hRatio: 0.65 },
+            { yOff: 0.00, hRatio: 0.90 }
+          ];
+          for (const b of subBands) {
+            const sy = belowStart + Math.floor(belowHeight * b.yOff);
+            const sh = Math.max(28, Math.floor(belowHeight * b.hRatio));
+            if (sy + sh > drawable.height) continue;
+            for (const tw of [900, 1180]) {
+              for (const mode of ['normal', 'threshold']) {
+                const { canvas, ctx, scale, pad } = buildPaddedCanvas(drawable, 0, sy, drawable.width, sh, tw, mode, 96, 40);
+                await scanSingleCanvas(canvas, ctx, sy, scale, pad, rawCandidates, '1d');
+                const checkNow = deduplicateAndFilter(rawCandidates, drawable.height);
+                if (checkNow.some(c => c.format === 'QR') && checkNow.some(c => c.format !== 'QR')) {
+                  return checkNow;
+                }
+              }
+            }
+          }
         }
       }
+
+      // 第三階段：通用滑動水平窄帶掃描（適用未偵測到 QR 或雙一維條碼票券）
+      const stripPositions = [0.50, 0.58, 0.66, 0.74, 0.42, 0.30, 0.12];
+      for (const yPos of stripPositions) {
+        const sy = Math.floor(drawable.height * yPos);
+        const sh = Math.max(36, Math.min(drawable.height - sy, Math.floor(drawable.height * 0.22)));
+        if (sh < 28) continue;
+
+        for (const mode of ['normal', 'threshold']) {
+          const { canvas, ctx, scale, pad } = buildPaddedCanvas(drawable, 0, sy, drawable.width, sh, 1050, mode, 96, 40);
+          await scanSingleCanvas(canvas, ctx, sy, scale, pad, rawCandidates, '1d');
+
+          const checkNow = deduplicateAndFilter(rawCandidates, drawable.height);
+          if (checkNow.some(c => c.format === 'QR') && checkNow.some(c => c.format !== 'QR')) {
+            return checkNow;
+          }
+        }
+      }
+
+      // 第四階段：嘗試旋轉 90 度掃描（支援直立式條碼）
+      const syBottom = Math.floor(drawable.height * 0.35);
+      const shBottom = Math.max(40, drawable.height - syBottom);
+      const { canvas: bCanvas } = buildPaddedCanvas(drawable, 0, syBottom, drawable.width, shBottom, 1100, 'threshold', 72, 36);
+      const { canvas: rotCanvas, ctx: rotCtx } = rotateCanvas90(bCanvas);
+      await scanSingleCanvas(rotCanvas, rotCtx, syBottom, 1, 36, rawCandidates, '1d');
 
       return deduplicateAndFilter(rawCandidates, drawable.height);
     }
@@ -1657,9 +2029,12 @@
 
       for (const cand of sortedByLen) {
         if (!cand.value) continue;
-        const existingSame = filtered.find(f => f.value === cand.value);
+        const existingSame = filtered.find(f => f.value === cand.value && (f.format === 'QR') === (cand.format === 'QR'));
         if (existingSame) {
           if (!existingSame.qrImage && cand.qrImage) existingSame.qrImage = cand.qrImage;
+          if (cand.bottomY && (!existingSame.bottomY || cand.bottomY > existingSame.bottomY)) {
+            existingSame.bottomY = cand.bottomY;
+          }
           continue;
         }
         if (cand.format !== 'QR' && filtered.some(f => f.format !== 'QR' && f.value.includes(cand.value))) {
@@ -1672,7 +2047,13 @@
         filtered.push(cand);
       }
 
-      return filtered.sort((a, b) => a.y - b.y);
+      // 依圖片由上到下的位置排序（若 Y 座標接近，QR Code 排第一段、條碼排第二段）
+      return filtered.sort((a, b) => {
+        if (Math.abs(a.y - b.y) > 15) return a.y - b.y;
+        if (a.format === 'QR' && b.format !== 'QR') return -1;
+        if (a.format !== 'QR' && b.format === 'QR') return 1;
+        return 0;
+      });
     }
 
     async function toggleCameraScanner() {
