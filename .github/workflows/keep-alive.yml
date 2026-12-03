@@ -1,6 +1,7 @@
 name: Keep Supabase Active & Expiry Alert
 on:
   schedule:
+    # 每天 UTC 01:00 = 台灣時間早上 09:00 自動執行一次（同時保活 + 檢查到期日）
     - cron: '0 1 * * *'
   workflow_dispatch:
 
@@ -25,13 +26,9 @@ jobs:
           gmail_user = os.environ["GMAIL_USER"].strip()
           gmail_pass = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 
-          print(f"Key length: {len(sb_key)}, prefix: {sb_key[:10]}...")
-          if not sb_key:
-              raise RuntimeError("SUPABASE_SERVICE_KEY is empty! Please check Repository Secrets.")
-
           headers = {
               "apikey": sb_key,
-              "User-Agent": "Mozilla/5.0 (compatible; BarcodeManagerBot/1.0)",
+              "User-Agent": "curl/8.5.0",
               "Accept": "application/json"
           }
           if sb_key.startswith("eyJ"):
