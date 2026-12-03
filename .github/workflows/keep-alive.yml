@@ -1,7 +1,6 @@
 name: Keep Supabase Active & Expiry Alert
 on:
   schedule:
-    # 每天 UTC 01:00 = 台灣時間早上 09:00 自動執行一次（同時保活 + 檢查到期日）
     - cron: '0 1 * * *'
   workflow_dispatch:
 
@@ -17,7 +16,7 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: |
           python3 - << 'EOF'
-          import os, json, urllib.request, smtplib
+          import os, json, urllib.request, urllib.error, smtplib
           from datetime import datetime, timezone, timedelta
           from email.mime.text import MIMEText
 
@@ -26,20 +25,31 @@ jobs:
           gmail_user = os.environ["GMAIL_USER"].strip()
           gmail_pass = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 
-          # 1. 查詢 barcode_vault 資料表（新版 sb_secret_ 金鑰僅需放在 apikey，並加上 User-Agent 避免被防火牆阻擋）
+          print(f"Key length: {len(sb_key)}, prefix: {sb_key[:10]}...")
+          if not sb_key:
+              raise RuntimeError("SUPABASE_SERVICE_KEY is empty! Please check Repository Secrets.")
+
+          headers = {
+              "apikey": sb_key,
+              "User-Agent": "Mozilla/5.0 (compatible; BarcodeManagerBot/1.0)",
+              "Accept": "application/json"
+          }
+          if sb_key.startswith("eyJ"):
+              headers["Authorization"] = f"Bearer {sb_key}"
+
           req = urllib.request.Request(
               f"{sb_url}/rest/v1/barcode_vault?select=user_id,items",
-              headers={
-                  "apikey": sb_key,
-                  "User-Agent": "Mozilla/5.0 (compatible; BarcodeManagerBot/1.0)",
-                  "Accept": "application/json"
-              }
+              headers=headers
           )
-          with urllib.request.urlopen(req, timeout=20) as resp:
-              print("Supabase HTTP Status:", resp.status)
-              rows = json.loads(resp.read().decode("utf-8"))
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  print("Supabase HTTP Status:", resp.status)
+                  rows = json.loads(resp.read().decode("utf-8"))
+          except urllib.error.HTTPError as e:
+              err_body = e.read().decode("utf-8", errors="replace")
+              print(f"HTTP {e.code} Response Body: {err_body}")
+              raise
 
-          # 2. 以台灣時間 (UTC+8) 計算距離到期日的天數
           tz_tw = timezone(timedelta(hours=8))
           today = datetime.now(tz_tw).date()
           print("Today (TW):", today.isoformat())
@@ -70,7 +80,6 @@ jobs:
 
           print(f"Found 30-day alerts: {len(due_30)}, 7-day alerts: {len(due_7)}")
 
-          # 3. 若有剛好剩 30 天或 7 天的票券，透過 Gmail 寄信給自己
           if due_30 or due_7:
               body_parts = ["您好，您的「條碼管家」有以下票券即將到期，請記得使用：\n"]
               if due_7:
