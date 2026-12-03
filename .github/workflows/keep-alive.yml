@@ -26,12 +26,13 @@ jobs:
           gmail_user = os.environ["GMAIL_USER"].strip()
           gmail_pass = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 
-          # 1. 查詢 barcode_vault 資料表（同時達成 Supabase 自動保活）
+          # 1. 查詢 barcode_vault 資料表（新版 sb_secret_ 金鑰僅需放在 apikey，並加上 User-Agent 避免被防火牆阻擋）
           req = urllib.request.Request(
               f"{sb_url}/rest/v1/barcode_vault?select=user_id,items",
               headers={
                   "apikey": sb_key,
-                  "Authorization": f"Bearer {sb_key}"
+                  "User-Agent": "Mozilla/5.0 (compatible; BarcodeManagerBot/1.0)",
+                  "Accept": "application/json"
               }
           )
           with urllib.request.urlopen(req, timeout=20) as resp:
