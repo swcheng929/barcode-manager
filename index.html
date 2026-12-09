@@ -1,182 +1,2339 @@
-name: Keep Supabase Active & Expiry Alert
-on:
-  schedule:
-    # 每天 UTC 01:00 = 台灣時間早上 09:00 自動執行一次
-    - cron: '0 1 * * *'
-  workflow_dispatch:
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0f172a">
+  <title>條碼管家 - 雲端同步版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script src="https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .fullscreen-mode {
+      height: 100dvh; width: 100vw; position: fixed; inset: 0; z-index: 9999;
+      background: #ffffff; color: #000000; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    svg.barcode-svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    .qr-box img, .qr-box canvas { margin: 0 auto; display: block; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen pb-24 select-none">
 
-jobs:
-  check-and-ping:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Ping Supabase & Send Consolidated Expiry Table
-        env:
-          SUPABASE_URL: "https://xrfjxnhksmqpwmpedbfl.supabase.co"
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          python3 - << 'EOF'
-          import os, json, html, urllib.request, urllib.error, smtplib
-          from datetime import datetime, timezone, timedelta
-          from email.mime.text import MIMEText
+  <!-- 頂部導航列 -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3">
+    <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/30 shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 8v8M10 8v8M14 8v8M17 8v8"/>
+          </svg>
+        </div>
+        <div class="truncate">
+          <div class="flex items-center gap-1.5">
+            <h1 class="text-base font-bold leading-tight text-white truncate">條碼管家</h1>
+            <button type="button" id="cloudStatusBadge" onclick="openCloudModal()" class="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300 hover:border-blue-400">
+              ☁️ 點此登入同步
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400 truncate">載具 · 7-11 商品卡 · 雲端同步</p>
+        </div>
+      </div>
 
-          sb_url = os.environ["SUPABASE_URL"].rstrip("/")
-          sb_key = os.environ["SUPABASE_SERVICE_KEY"].strip()
-          gmail_user = os.environ["GMAIL_USER"].strip()
-          gmail_pass = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
-          is_manual_test = (os.environ.get("EVENT_NAME") == "workflow_dispatch")
+      <div class="flex items-center gap-1.5 shrink-0">
+        <div class="relative" id="moreMenuWrap">
+          <button type="button" onclick="toggleMoreMenu(event)" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1 border border-slate-700/70">
+            <span>⋯ 更多</span>
+            <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <div id="moreDropdown" class="hidden absolute right-0 mt-1.5 w-44 rounded-2xl bg-slate-800 border border-slate-700 shadow-2xl py-1.5 z-50 text-xs">
+            <button type="button" onclick="openCloudModal(); closeMoreMenu();" class="w-full px-3.5 py-2.5 text-left text-sky-300 hover:bg-slate-700/80 flex items-center gap-2 font-semibold">
+              <span>☁️</span> Supabase 雲端帳號
+            </button>
+            <button type="button" onclick="syncNow(true); closeMoreMenu();" class="w-full px-3.5 py-2.5 text-left text-emerald-300 hover:bg-slate-700/80 flex items-center gap-2">
+              <span>🔄</span> 立即同步雲端
+            </button>
+            <div class="border-t border-slate-700 my-1"></div>
+            <button type="button" onclick="exportBackup(); closeMoreMenu();" class="w-full px-3.5 py-2.5 text-left text-slate-200 hover:bg-slate-700/80 flex items-center gap-2">
+              <span>💾</span> 匯出備份 (.json)
+            </button>
+            <label class="w-full px-3.5 py-2.5 text-left text-slate-200 hover:bg-slate-700/80 flex items-center gap-2 cursor-pointer">
+              <span>📂</span> 還原備份
+              <input type="file" accept=".json" class="hidden" onchange="importBackup(event); closeMoreMenu();">
+            </label>
+          </div>
+        </div>
 
-          MILESTONES = {28, 21, 14, 7, 5, 3, 1, 0}
+        <button type="button" onclick="openAddModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-sm font-semibold shadow-lg shadow-blue-600/30 flex items-center gap-1 transition">
+          <span class="text-base leading-none">+</span> 新增條碼
+        </button>
+      </div>
+    </div>
 
-          def sb_request(method, path, payload=None):
-              headers = {
-                  "apikey": sb_key,
-                  "User-Agent": "curl/8.5.0",
-                  "Accept": "application/json"
+    <!-- 搜尋欄 -->
+    <div class="max-w-2xl mx-auto mt-3">
+      <div class="relative">
+        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+        </svg>
+        <input id="searchInput" type="search" oninput="onSearchInput()" onkeyup="onSearchInput()" oncompositionend="onSearchInput()" placeholder="搜尋所有目錄的品名、面額、條碼號碼或備註..."
+          class="w-full bg-slate-800/90 border border-slate-700/80 rounded-xl pl-10 pr-9 py-2 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-blue-500">
+        <button type="button" id="clearSearchBtn" onclick="clearSearchInput()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs flex items-center justify-center" title="清除搜尋">✕</button>
+      </div>
+    </div>
+
+    <!-- 目錄標籤列 -->
+    <div class="max-w-2xl mx-auto mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" id="categoryBar"></div>
+  </header>
+
+  <!-- 主內容列表 -->
+  <main class="max-w-2xl mx-auto px-4 pt-4">
+    <div class="flex items-center justify-between text-xs text-slate-400 mb-3">
+      <span id="countLabel">共 0 筆</span>
+      <span>點擊卡片開啟「全螢幕直式亮碼」</span>
+    </div>
+    <div id="cardsGrid" class="grid grid-cols-1 gap-3.5"></div>
+  </main>
+
+  <!-- 全螢幕直式亮碼視窗 -->
+  <div id="fullscreenModal" class="fullscreen-mode hidden">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50 shrink-0">
+      <button type="button" onclick="closeFullscreen()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-200 active:bg-slate-300 text-slate-800 font-bold text-sm">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+        返回
+      </button>
+      <div class="text-center">
+        <div id="fsCategoryBadge" class="text-[11px] font-bold text-blue-600"></div>
+        <div id="fsIndexIndicator" class="text-xs font-extrabold text-slate-700">第 1 / 1 張</div>
+      </div>
+      <button type="button" onclick="deleteCurrentFullscreenCard()" class="flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 active:bg-rose-700 text-white font-bold text-sm shadow">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+        用完刪除
+      </button>
+    </div>
+
+    <div id="fsSwipeArea" class="flex-1 flex flex-col justify-center items-center px-4 py-3 overflow-y-auto bg-white">
+      <div class="flex items-center justify-center gap-2 flex-wrap mb-1">
+        <h2 id="fsTitle" class="text-xl font-black text-slate-900 text-center"></h2>
+        <span id="fsAmountBadge" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-sm font-black"></span>
+      </div>
+      <div id="fsExpiryLabel" class="text-xs font-bold text-slate-500 text-center mb-1"></div>
+      <p id="fsNote" class="text-xs text-slate-500 text-center mb-4"></p>
+      <div id="fsBarcodesContainer" class="w-full max-w-md flex flex-col gap-5 items-center justify-center"></div>
+    </div>
+
+    <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 shrink-0">
+      <div class="max-w-md mx-auto flex items-center justify-between gap-3">
+        <button type="button" id="fsPrevBtn" onclick="navigateFullscreen(-1)" class="flex-1 py-3 rounded-2xl bg-slate-200 active:bg-slate-300 disabled:opacity-35 text-slate-900 font-bold text-base flex items-center justify-center gap-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          上一張
+        </button>
+        <span class="text-[11px] text-slate-400 text-center shrink-0">左右滑動<br>切換票券</span>
+        <button type="button" id="fsNextBtn" onclick="navigateFullscreen(1)" class="flex-1 py-3 rounded-2xl bg-blue-600 active:bg-blue-700 disabled:opacity-35 text-white font-bold text-base flex items-center justify-center gap-1 shadow">
+          下一張
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增 / 編輯條碼 Modal -->
+  <div id="cardModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-slate-800 w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <h3 id="modalTitle" class="text-base font-bold text-white">新增條碼</h3>
+        <button type="button" onclick="closeCardModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">✕</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30 cursor-pointer text-xs font-bold transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+            上傳截圖自動辨識
+            <input type="file" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+          </label>
+          <button type="button" onclick="toggleCameraScanner()" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-blue-600/20 border border-blue-500/40 text-blue-300 hover:bg-blue-600/30 text-xs font-bold transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            鏡頭即時掃描
+          </button>
+        </div>
+
+        <div id="scanStatusBanner" class="hidden text-xs px-3 py-2.5 rounded-xl border"></div>
+
+        <div id="cameraBox" class="hidden relative rounded-2xl overflow-hidden bg-black border border-slate-700">
+          <video id="cameraVideo" class="w-full h-52 object-cover" playsinline muted></video>
+          <div class="absolute inset-0 border-2 border-blue-400/60 m-6 rounded-xl pointer-events-none"></div>
+          <button type="button" onclick="stopCameraScanner()" class="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/70 text-white text-xs">關閉鏡頭</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">所屬目錄</label>
+            <select id="inputCategory" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">名稱</label>
+            <input id="inputTitle" type="text" placeholder="例如：7-11 虛擬商品卡" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">面額（選填，未輸入則不顯示）</label>
+            <input id="inputAmount" type="text" inputmode="numeric" placeholder="例如：100 或 $100" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">有效期限（選填，未輸入顯示無有效期限）</label>
+            <div class="flex items-center gap-1.5">
+              <input id="inputExpiry" type="date" class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+              <button type="button" onclick="document.getElementById('inputExpiry').value=''" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-300">清除</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-800/70 border border-slate-700/80 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span id="code1Label" class="text-xs font-bold text-blue-400">條碼內容</span>
+            <select id="inputFormat1" onchange="updateFormPreview()" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">
+              <option value="CODE128">CODE 128（商品券/通用）</option>
+              <option value="CODE39">CODE 39（發票載具）</option>
+              <option value="EAN13">EAN-13（商品條碼）</option>
+              <option value="QR">QR Code</option>
+            </select>
+          </div>
+          <input id="inputCode1" type="text" oninput="updateFormPreview(true)" placeholder="輸入或掃描條碼號碼..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-blue-500">
+          <div id="previewBox1" class="hidden bg-white rounded-xl p-2.5 text-center">
+            <svg id="previewSvg1" class="barcode-svg max-h-16"></svg>
+            <div id="previewQr1" class="hidden qr-box"></div>
+          </div>
+        </div>
+
+        <div id="code2Section" class="hidden p-3.5 rounded-2xl bg-slate-800/70 border border-amber-500/40 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-amber-400">第二段條碼</span>
+            <div class="flex items-center gap-2">
+              <select id="inputFormat2" onchange="updateFormPreview()" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">
+                <option value="CODE128">CODE 128</option>
+                <option value="CODE39">CODE 39</option>
+                <option value="EAN13">EAN-13</option>
+                <option value="QR">QR Code</option>
+              </select>
+              <button type="button" onclick="hideSecondBarcode()" class="text-xs text-slate-400 hover:text-rose-400">移除</button>
+            </div>
+          </div>
+          <input id="inputCode2" type="text" oninput="updateFormPreview(true)" placeholder="輸入第二段條碼號碼..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-amber-500">
+          <div id="previewBox2" class="hidden bg-white rounded-xl p-2.5 text-center">
+            <svg id="previewSvg2" class="barcode-svg max-h-16"></svg>
+            <div id="previewQr2" class="hidden qr-box"></div>
+          </div>
+        </div>
+
+        <div id="addCode2BtnWrap">
+          <button type="button" onclick="showSecondBarcode()" class="text-xs text-slate-400 hover:text-amber-300 flex items-center gap-1">
+            <span>+ 手動補充第二段條碼（7-11 雙條碼券用）</span>
+          </button>
+        </div>
+
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">備註（選填）</label>
+          <input id="inputNote" type="text" placeholder="例如：咖啡兌換、餘額備註" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+        </div>
+      </div>
+
+      <div class="p-4 border-t border-slate-800 flex gap-2.5">
+        <button type="button" onclick="closeCardModal()" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold">取消</button>
+        <button type="button" onclick="saveCard()" class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow-lg shadow-blue-600/30">儲存條碼</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Supabase 雲端設定與帳號登入視窗 -->
+  <div id="cloudModal" class="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h4 class="text-base font-bold text-white flex items-center gap-2">☁️ Supabase 雲端同步帳號</h4>
+        <button type="button" onclick="closeCloudModal()" class="p-1 text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <div id="cloudFeedback" class="hidden text-xs px-3 py-2 rounded-xl border"></div>
+
+      <!-- 已登入狀態 -->
+      <div id="cloudLoggedInBox" class="hidden space-y-3 bg-emerald-950/30 p-3.5 rounded-2xl border border-emerald-500/30">
+        <div class="text-xs text-emerald-300 font-bold">✅ 已連線並登入雲端帳號</div>
+        <div id="cloudUserEmail" class="text-xs font-mono text-slate-200 break-all"></div>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button type="button" onclick="pushToCloud(true)" class="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">⬆ 上傳覆蓋雲端</button>
+          <button type="button" onclick="pullFromCloud(true)" class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">⬇ 從雲端下載還原</button>
+        </div>
+        <button type="button" onclick="signOutCloud()" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-rose-900/50 text-rose-300 text-xs font-semibold">登出雲端帳號</button>
+      </div>
+
+      <!-- 未登入表單 -->
+      <div id="cloudAuthForm" class="space-y-2.5 bg-slate-800/60 p-3.5 rounded-2xl border border-slate-700/70">
+        <div class="text-xs font-bold text-amber-300">登入或註冊同步帳號（已內建專案連線）</div>
+        <input id="authEmailInput" type="email" placeholder="輸入 Email 信箱" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+        <input id="authPassInput" type="password" placeholder="輸入密碼（至少 6 碼）" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" onkeydown="if(event.key==='Enter') signInCloud()">
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button type="button" onclick="signInCloud()" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">登入並同步</button>
+          <button type="button" onclick="signUpCloud()" class="py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold">註冊新帳號</button>
+        </div>
+      </div>
+
+      <!-- 進階連線設定（可摺疊） -->
+      <details class="bg-slate-800/40 rounded-2xl border border-slate-800 p-3 text-xs">
+        <summary class="cursor-pointer text-slate-400 font-semibold select-none">進階：檢視或更改 Supabase 專案金鑰</summary>
+        <div class="space-y-2 mt-3">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Project URL</label>
+            <input id="sbUrlInput" type="url" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white">
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Publishable / Anon Key</label>
+            <input id="sbKeyInput" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white">
+          </div>
+          <button type="button" onclick="saveSupabaseConfig()" class="w-full py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold">更新連線設定</button>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- Toast 複製提示 -->
+  <div id="copyToast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10001] hidden px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-xl pointer-events-none transition-opacity">
+    ✓ 已複製條碼內容
+  </div>
+
+  <!-- 自製確認刪除視窗 -->
+  <div id="confirmModal" class="fixed inset-0 z-[10000] bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <h4 id="confirmTitle" class="text-base font-bold text-white">確認操作</h4>
+      <p id="confirmMessage" class="text-sm text-slate-300 leading-relaxed"></p>
+      <div id="confirmActions" class="flex justify-end gap-2 pt-1"></div>
+    </div>
+  </div>
+
+  <!-- 自製目錄輸入視窗 -->
+  <div id="catModal" class="fixed inset-0 z-[10000] bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <h4 id="catModalTitle" class="text-base font-bold text-white">新增目錄</h4>
+      <input id="catNameInput" type="text" placeholder="請輸入目錄名稱（例如：全家商品卡）"
+        class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
+        onkeydown="if(event.key==='Enter') submitCatModal()">
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeCatModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold">取消</button>
+        <button type="button" onclick="submitCatModal()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ====== 您的 Supabase 專屬專案連線資訊（已自動寫入） ======
+    const DEFAULT_SUPABASE_URL = 'https://xrfjxnhksmqpwmpedbfl.supabase.co';
+    const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_PfRIkVIlDQWSFMDfClvlQw_2EuRE2LK';
+
+    const STORAGE_KEY = 'barcode_manager_v5_items';
+    const CAT_STORAGE_KEY = 'barcode_manager_v5_cats';
+    const SB_CFG_KEY = 'barcode_manager_supabase_cfg';
+    const DEFAULT_CATS = ['發票載具條碼', '7-11 商品卡'];
+
+    let categories = JSON.parse(localStorage.getItem(CAT_STORAGE_KEY) || 'null') || [...DEFAULT_CATS];
+    let currentCategory = categories[0] || '發票載具條碼';
+    let items = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+
+    if (!items) {
+      items = [
+        {
+          id: 'demo-carrier-1',
+          category: '發票載具條碼',
+          title: '手機條碼載具',
+          amount: '',
+          expiryDate: '',
+          code: '/ABC1234',
+          format: 'CODE39',
+          qrImage: '',
+          code2: '',
+          format2: 'CODE128',
+          qrImage2: '',
+          note: '結帳時出示給店員掃描儲存雲端發票',
+          pinned: false
+        }
+      ];
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
+    }
+
+    let sbClient = null;
+    let currentUser = null;
+    let syncTimer = null;
+
+    function getSbConfig() {
+      const saved = JSON.parse(localStorage.getItem(SB_CFG_KEY) || 'null') || {};
+      return {
+        url: (saved.url || DEFAULT_SUPABASE_URL || '').trim(),
+        key: (saved.key || DEFAULT_SUPABASE_ANON_KEY || '').trim()
+      };
+    }
+
+    function initSupabase() {
+      const cfg = getSbConfig();
+      document.getElementById('sbUrlInput').value = cfg.url;
+      document.getElementById('sbKeyInput').value = cfg.key;
+      if (cfg.url && cfg.key && window.supabase && typeof window.supabase.createClient === 'function') {
+        sbClient = window.supabase.createClient(cfg.url, cfg.key);
+        sbClient.auth.getSession().then(({ data }) => {
+          currentUser = data?.session?.user || null;
+          updateCloudUI();
+          if (currentUser) pullFromCloud(false);
+        });
+        sbClient.auth.onAuthStateChange((_event, session) => {
+          currentUser = session?.user || null;
+          updateCloudUI();
+        });
+      } else {
+        sbClient = null;
+        currentUser = null;
+        updateCloudUI();
+      }
+    }
+
+    function updateCloudUI(syncStateText = '') {
+      const badge = document.getElementById('cloudStatusBadge');
+      const loggedInBox = document.getElementById('cloudLoggedInBox');
+      const authForm = document.getElementById('cloudAuthForm');
+      if (currentUser) {
+        badge.textContent = syncStateText || '☁️ 已同步';
+        badge.className = 'px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/40 text-[10px] font-bold text-emerald-300';
+        loggedInBox.classList.remove('hidden');
+        authForm.classList.add('hidden');
+        document.getElementById('cloudUserEmail').textContent = currentUser.email;
+      } else {
+        badge.textContent = sbClient ? '☁️ 點此登入同步' : '☁️ 設定雲端';
+        badge.className = 'px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300 hover:border-blue-400';
+        loggedInBox.classList.add('hidden');
+        authForm.classList.remove('hidden');
+      }
+    }
+
+    function showCloudFeedback(msg, isErr = false) {
+      const el = document.getElementById('cloudFeedback');
+      el.classList.remove('hidden', 'bg-rose-950/80', 'border-rose-500/40', 'text-rose-300', 'bg-emerald-950/80', 'border-emerald-500/40', 'text-emerald-300');
+      el.classList.add(isErr ? 'bg-rose-950/80' : 'bg-emerald-950/80', isErr ? 'border-rose-500/40' : 'border-emerald-500/40', isErr ? 'text-rose-300' : 'text-emerald-300');
+      el.textContent = msg;
+    }
+
+    function openCloudModal() {
+      document.getElementById('cloudFeedback').classList.add('hidden');
+      document.getElementById('cloudModal').classList.remove('hidden');
+    }
+    function closeCloudModal() {
+      document.getElementById('cloudModal').classList.add('hidden');
+    }
+
+    function saveSupabaseConfig() {
+      const url = document.getElementById('sbUrlInput').value.trim();
+      const key = document.getElementById('sbKeyInput').value.trim();
+      if (!url || !key) {
+        showCloudFeedback('請輸入完整的 Project URL 與 Publishable Key', true);
+        return;
+      }
+      localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url, key }));
+      initSupabase();
+      showCloudFeedback('Supabase 連線設定已更新，請登入您的帳號。', false);
+    }
+
+    async function signInCloud() {
+      if (!sbClient) { showCloudFeedback('Supabase 連線尚未就緒，請重新整理頁面。', true); return; }
+      const email = document.getElementById('authEmailInput').value.trim();
+      const password = document.getElementById('authPassInput').value;
+      if (!email || !password) { showCloudFeedback('請輸入信箱與密碼', true); return; }
+      const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+      if (error) { showCloudFeedback('登入失敗：' + error.message, true); return; }
+      currentUser = data.user;
+      updateCloudUI();
+      await pullFromCloud(true);
+    }
+
+    async function signUpCloud() {
+      if (!sbClient) { showCloudFeedback('Supabase 連線尚未就緒，請重新整理頁面。', true); return; }
+      const email = document.getElementById('authEmailInput').value.trim();
+      const password = document.getElementById('authPassInput').value;
+      if (!email || password.length < 6) { showCloudFeedback('請輸入有效信箱與至少 6 碼密碼', true); return; }
+      const { data, error } = await sbClient.auth.signUp({ email, password });
+      if (error) { showCloudFeedback('註冊失敗：' + error.message, true); return; }
+      if (data.session) {
+        currentUser = data.user;
+        updateCloudUI();
+        await pushToCloud(true);
+      } else {
+        showCloudFeedback('註冊成功！若專案有開啟信箱驗證，請先至信箱點擊驗證連結再登入。', false);
+      }
+    }
+
+    async function signOutCloud() {
+      if (sbClient) await sbClient.auth.signOut();
+      currentUser = null;
+      updateCloudUI();
+      showCloudFeedback('已登出雲端帳號（本機資料仍保留）。', false);
+    }
+
+    async function pushToCloud(notify = false) {
+      if (!sbClient || !currentUser) return;
+      updateCloudUI('☁️ 同步中...');
+      const { error } = await sbClient.from('barcode_vault').upsert({
+        user_id: currentUser.id,
+        categories,
+        items,
+        updated_at: new Date().toISOString()
+      });
+      if (error) {
+        updateCloudUI('⚠️ 同步失敗');
+        if (notify) showCloudFeedback('上傳雲端失敗：' + error.message, true);
+      } else {
+        updateCloudUI('☁️ 已同步');
+        if (notify) showCloudFeedback(`已成功將 ${items.length} 筆條碼同步至雲端！`, false);
+      }
+    }
+
+    async function pullFromCloud(notify = false) {
+      if (!sbClient || !currentUser) return;
+      updateCloudUI('☁️ 讀取中...');
+      const { data, error } = await sbClient.from('barcode_vault').select('*').eq('user_id', currentUser.id).maybeSingle();
+      if (error) {
+        updateCloudUI('⚠️ 讀取失敗');
+        if (notify) showCloudFeedback('讀取雲端資料失敗：' + error.message, true);
+        return;
+      }
+      if (data && Array.isArray(data.items)) {
+        items = data.items;
+        if (Array.isArray(data.categories) && data.categories.length) {
+          categories = data.categories;
+          if (!categories.includes(currentCategory)) currentCategory = categories[0];
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+        localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
+        renderCategories();
+        renderCards();
+        updateCloudUI('☁️ 已同步');
+        if (notify) showCloudFeedback(`已從雲端同步載入 ${items.length} 筆條碼！`, false);
+      } else {
+        await pushToCloud(notify);
+      }
+    }
+
+    function syncNow(notify = false) {
+      if (!currentUser) { openCloudModal(); return; }
+      pullFromCloud(notify);
+    }
+
+    function saveAll() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
+      if (sbClient && currentUser) {
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(() => pushToCloud(false), 600);
+      }
+    }
+
+    let editingId = null;
+    let currentModalQrImg1 = '';
+    let currentModalQrImg2 = '';
+    let fullscreenList = [];
+    let fullscreenIndex = 0;
+    let cameraStream = null;
+    let cameraTimer = null;
+    let catModalMode = 'add';
+    let catModalOldName = '';
+
+    function toggleMoreMenu(e) {
+      e.stopPropagation();
+      document.getElementById('moreDropdown').classList.toggle('hidden');
+    }
+    function closeMoreMenu() {
+      document.getElementById('moreDropdown').classList.add('hidden');
+    }
+    document.addEventListener('click', (e) => {
+      const wrap = document.getElementById('moreMenuWrap');
+      if (wrap && !wrap.contains(e.target)) closeMoreMenu();
+    });
+
+    function showConfirmDialog(title, message, buttons) {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      const actions = document.getElementById('confirmActions');
+      actions.innerHTML = '';
+      buttons.forEach(btn => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = btn.label;
+        b.className = btn.className || 'px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-sm font-semibold';
+        b.onclick = () => {
+          document.getElementById('confirmModal').classList.add('hidden');
+          if (btn.onClick) btn.onClick();
+        };
+        actions.appendChild(b);
+      });
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function openAddCategoryModal() {
+      catModalMode = 'add';
+      catModalOldName = '';
+      document.getElementById('catModalTitle').textContent = '新增目錄';
+      const input = document.getElementById('catNameInput');
+      input.value = '';
+      document.getElementById('catModal').classList.remove('hidden');
+      setTimeout(() => input.focus(), 50);
+    }
+
+    function openRenameCategoryModal(oldName) {
+      catModalMode = 'rename';
+      catModalOldName = oldName;
+      document.getElementById('catModalTitle').textContent = '修改目錄名稱';
+      const input = document.getElementById('catNameInput');
+      input.value = oldName;
+      document.getElementById('catModal').classList.remove('hidden');
+      setTimeout(() => { input.focus(); input.select(); }, 50);
+    }
+
+    function closeCatModal() {
+      document.getElementById('catModal').classList.add('hidden');
+    }
+
+    function submitCatModal() {
+      const trimmed = document.getElementById('catNameInput').value.trim();
+      if (!trimmed) return;
+      if (catModalMode === 'add') {
+        if (categories.includes(trimmed)) {
+          showConfirmDialog('提示', '此目錄名稱已存在！', [{ label: '知道了', className: 'px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold' }]);
+          return;
+        }
+        categories.push(trimmed);
+        currentCategory = trimmed;
+      } else {
+        if (trimmed !== catModalOldName) {
+          if (categories.includes(trimmed)) {
+            showConfirmDialog('提示', '已有相同名稱的目錄！', [{ label: '知道了', className: 'px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold' }]);
+            return;
+          }
+          categories = categories.map(c => (c === catModalOldName ? trimmed : c));
+          items = items.map(it => (it.category === catModalOldName ? { ...it, category: trimmed } : it));
+          if (currentCategory === catModalOldName) currentCategory = trimmed;
+        }
+      }
+      saveAll();
+      closeCatModal();
+      renderCategories();
+      renderCategories();
+      renderCards();
+    }
+
+    function deleteCategory(catName) {
+      const count = items.filter(i => !i.deleted && i.category === catName).length;
+      const fallback = categories.find(c => c !== catName) || DEFAULT_CATS[0];
+      if (count > 0) {
+        showConfirmDialog(
+          '刪除目錄',
+          `「${catName}」內還有 ${count} 筆條碼，要如何處理？`,
+          [
+            { label: '取消', className: 'px-3.5 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold' },
+            {
+              label: `移至「${fallback}」`,
+              className: 'px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold',
+              onClick: () => {
+                items = items.map(i => (i.category === catName ? { ...i, category: fallback } : i));
+                categories = categories.filter(c => c !== catName);
+                if (currentCategory === catName) currentCategory = categories[0];
+                saveAll(); renderCategories(); renderCards();
               }
-              if sb_key.startswith("eyJ"):
-                  headers["Authorization"] = f"Bearer {sb_key}"
-              data = None
-              if payload is not None:
-                  headers["Content-Type"] = "application/json"
-                  headers["Prefer"] = "return=minimal"
-                  data = json.dumps(payload).encode("utf-8")
-              req = urllib.request.Request(f"{sb_url}{path}", data=data, headers=headers, method=method)
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as resp:
-                      body = resp.read().decode("utf-8")
-                      return resp.status, (json.loads(body) if body else None)
-              except urllib.error.HTTPError as e:
-                  err_body = e.read().decode("utf-8", errors="replace")
-                  print(f"HTTP {e.code} on {method} {path}: {err_body}")
-                  raise
+            },
+            {
+              label: '連同條碼丟入垃圾桶',
+              className: 'px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold',
+              onClick: () => {
+                const nowIso = new Date().toISOString();
+                items = items.map(i => (i.category === catName && !i.deleted ? { ...i, deleted: true, deletedAt: nowIso } : i));
+                categories = categories.filter(c => c !== catName);
+                if (currentCategory === catName) currentCategory = categories[0];
+                saveAll(); renderCategories(); renderCards();
+              }
+            }
+          ]
+        );
+      } else {
+        showConfirmDialog(
+          '刪除目錄',
+          `確定要刪除「${catName}」目錄嗎？`,
+          [
+            { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold' },
+            {
+              label: '確定刪除',
+              className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
+              onClick: () => {
+                categories = categories.filter(c => c !== catName);
+                if (currentCategory === catName) currentCategory = categories[0];
+                saveAll(); renderCategories(); renderCards();
+              }
+            }
+          ]
+        );
+      }
+    }
 
-          # 1. 讀取所有資料列（同時達成 Supabase 自動保活）
-          status, rows = sb_request("GET", "/rest/v1/barcode_vault?select=*")
-          print("Supabase HTTP Status:", status)
+    function renderCategories() {
+      const bar = document.getElementById('categoryBar');
+      bar.innerHTML = '';
 
-          tz_tw = timezone(timedelta(hours=8))
-          today = datetime.now(tz_tw).date()
-          today_str = today.isoformat()
-          print(f"Today (TW): {today_str} | Manual Test: {is_manual_test}")
+      categories.forEach((cat, idx) => {
+        const active = cat === currentCategory;
+        const isDefault = idx < 2;
+        const wrap = document.createElement('div');
+        wrap.className = `shrink-0 flex items-center rounded-xl text-xs font-bold transition ${
+          active ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+        }`;
 
-          within_28_items = []
-          has_new_trigger = False
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pl-3.5 pr-2 py-2';
+        btn.textContent = cat;
+        btn.onclick = () => {
+          currentCategory = cat;
+          const sInput = document.getElementById('searchInput');
+          if (sInput && sInput.value) {
+            sInput.value = '';
+            const cBtn = document.getElementById('clearSearchBtn');
+            if (cBtn) cBtn.classList.add('hidden');
+          }
+          renderCategories();
+          renderCards();
+        };
+        wrap.appendChild(btn);
 
-          for row in (rows or []):
-              user_id = row.get("user_id")
-              items = row.get("items") or []
-              raw_cats = row.get("categories") or []
-              clean_cats = [c for c in raw_cats if not (isinstance(c, str) and c.startswith("__alert_meta__:"))]
-              meta_entry = next((c for c in raw_cats if isinstance(c, str) and c.startswith("__alert_meta__:")), None)
-              notified_map = {}
-              if meta_entry:
-                  try:
-                      notified_map = json.loads(meta_entry.split(":", 1)[1])
-                  except Exception:
-                      notified_map = {}
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = `pr-2 py-2 opacity-75 hover:opacity-100 ${isDefault ? 'pr-3' : ''}`;
+        editBtn.title = '修改目錄名稱';
+        editBtn.innerHTML = '✎';
+        editBtn.onclick = (e) => {
+          e.stopPropagation();
+          openRenameCategoryModal(cat);
+        };
+        wrap.appendChild(editBtn);
 
-              active_keys = set()
-              row_changed = False
+        if (!isDefault) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'pr-3 py-2 opacity-75 hover:opacity-100 text-rose-300';
+          delBtn.title = '刪除目錄';
+          delBtn.innerHTML = '✕';
+          delBtn.onclick = (e) => {
+            e.stopPropagation();
+            deleteCategory(cat);
+          };
+          wrap.appendChild(delBtn);
+        }
 
-              for item in items:
-                  # 已丟入垃圾桶的條碼直接跳過，不列入提醒
-                  if item.get("deleted"):
-                      continue
+        bar.appendChild(wrap);
+      });
 
-                  exp_str = (item.get("expiryDate") or "").strip()
-                  if not exp_str:
-                      continue
-                  try:
-                      exp_date = datetime.strptime(exp_str[:10], "%Y-%m-%d").date()
-                  except ValueError:
-                      continue
+      const addCatBtn = document.createElement('button');
+      addCatBtn.type = 'button';
+      addCatBtn.className = 'shrink-0 px-3 py-2 rounded-xl border border-dashed border-slate-600 hover:border-blue-400 text-slate-300 hover:text-blue-300 text-xs font-bold transition';
+      addCatBtn.textContent = '+ 新增目錄';
+      addCatBtn.onclick = openAddCategoryModal;
+      bar.appendChild(addCatBtn);
 
-                  days_left = (exp_date - today).days
-                  if days_left < 0 or days_left > 28:
-                      continue
+      const trashCount = items.filter(i => i.deleted).length;
+      const isTrashActive = currentCategory === '__TRASH__';
+      const trashBtn = document.createElement('button');
+      trashBtn.type = 'button';
+      trashBtn.className = `shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1 ${
+        isTrashActive
+          ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
+          : 'bg-slate-800/90 border border-slate-700/80 text-rose-300 hover:bg-slate-700'
+      }`;
+      trashBtn.textContent = trashCount > 0 ? `🗑 垃圾桶 (${trashCount})` : '🗑 垃圾桶';
+      trashBtn.onclick = () => {
+        currentCategory = '__TRASH__';
+        const sInput = document.getElementById('searchInput');
+        if (sInput && sInput.value) {
+          sInput.value = '';
+          const cBtn = document.getElementById('clearSearchBtn');
+          if (cBtn) cBtn.classList.add('hidden');
+        }
+        renderCategories();
+        renderCards();
+      };
+      bar.appendChild(trashBtn);
+    }
 
-                  item_id = str(item.get("id") or f"{item.get('title','')}_{exp_str}")
-                  item_key = f"{item_id}|{exp_str[:10]}"
-                  active_keys.add(item_key)
+    function formatAmountDisplay(raw) {
+      if (raw === undefined || raw === null) return '';
+      const s = String(raw).trim();
+      if (!s) return '';
+      if (/^\d+(\.\d+)?$/.test(s)) return '$' + s;
+      return s;
+    }
 
-                  prev_record = notified_map.get(item_key)
-                  trigger_reason = ""
+    function parseNumericAmount(raw) {
+      if (!raw) return Number.POSITIVE_INFINITY;
+      const m = String(raw).replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
+      return m ? parseFloat(m[1]) : Number.POSITIVE_INFINITY;
+    }
 
-                  if prev_record is None:
-                      trigger_reason = "🆕 新加入 / 首次進入28天內"
-                      has_new_trigger = True
-                      notified_map[item_key] = {"last_days": days_left, "date": today_str}
-                      row_changed = True
-                  elif days_left in MILESTONES and prev_record.get("last_days") != days_left:
-                      trigger_reason = "🔔 到期里程碑提醒"
-                      has_new_trigger = True
-                      notified_map[item_key] = {"last_days": days_left, "date": today_str}
-                      row_changed = True
-                  else:
-                      trigger_reason = "📋 28天內待用清單"
+    function formatExpiryInfo(expiryDate) {
+      if (!expiryDate || !expiryDate.trim()) {
+        return { text: '無有效期限', badgeClass: 'text-slate-400', fsClass: 'text-slate-500' };
+      }
+      const clean = expiryDate.trim();
+      const displayDate = clean.replace(/-/g, '/');
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const exp = new Date(clean + 'T00:00:00');
+      const diffDays = Math.round((exp - today) / (1000 * 60 * 60 * 24));
+      if (!isNaN(diffDays) && diffDays < 0) {
+        return { text: `有效期限：${displayDate}（已過期）`, badgeClass: 'text-rose-400 font-bold', fsClass: 'text-rose-600' };
+      }
+      if (!isNaN(diffDays) && diffDays <= 7) {
+        return { text: `有效期限：${displayDate}（即將到期）`, badgeClass: 'text-amber-300 font-bold', fsClass: 'text-amber-600' };
+      }
+      return { text: `有效期限：${displayDate}`, badgeClass: 'text-sky-300', fsClass: 'text-blue-600' };
+    }
 
-                  within_28_items.append({
-                      "days_left": days_left,
-                      "reason": trigger_reason,
-                      "category": item.get("category") or "未分類",
-                      "title": item.get("title") or "未命名條碼",
-                      "amount": item.get("amount") or "-",
-                      "expiry": exp_str[:10].replace("-", "/"),
-                      "code": item.get("code") or ""
-                  })
+    function onSearchInput() {
+      const inputEl = document.getElementById('searchInput');
+      const clearBtn = document.getElementById('clearSearchBtn');
+      if (clearBtn && inputEl) {
+        clearBtn.classList.toggle('hidden', !inputEl.value.trim());
+      }
+      renderCards();
+    }
 
-              # 清理已丟入垃圾桶、已刪除或已過期的舊通知紀錄
-              pruned_map = {k: v for k, v in notified_map.items() if k in active_keys}
-              if len(pruned_map) != len(notified_map):
-                  row_changed = True
+    function clearSearchInput() {
+      const inputEl = document.getElementById('searchInput');
+      if (inputEl) {
+        inputEl.value = '';
+        inputEl.focus();
+      }
+      onSearchInput();
+    }
 
-              if row_changed and user_id and not is_manual_test:
-                  updated_cats = clean_cats + ([f"__alert_meta__:{json.dumps(pruned_map, separators=(',', ':'))}"] if pruned_map else [])
-                  sb_request("PATCH", f"/rest/v1/barcode_vault?user_id=eq.{user_id}", {"categories": updated_cats})
+    function getFilteredItems() {
+      const inputEl = document.getElementById('searchInput');
+      const q = inputEl ? inputEl.value.trim().toLowerCase() : '';
+      const isTrashView = currentCategory === '__TRASH__';
+      return items
+        .filter(item => {
+          const isDeleted = Boolean(item.deleted);
+          if (isTrashView) {
+            if (!isDeleted) return false;
+            if (!q) return true;
+          } else {
+            if (isDeleted) return false;
+            // 有輸入關鍵字時，自動跨「全部目錄」搜尋（不含垃圾桶）；未輸入關鍵字時，顯示目前所選目錄
+            if (!q) return item.category === currentCategory;
+          }
+          const amtRaw = String(item.amount || '').toLowerCase();
+          const amtFormatted = formatAmountDisplay(item.amount).toLowerCase();
+          return (
+            String(item.category || '').toLowerCase().includes(q) ||
+            String(item.title || '').toLowerCase().includes(q) ||
+            amtRaw.includes(q) ||
+            amtFormatted.includes(q) ||
+            String(item.expiryDate || '').toLowerCase().includes(q) ||
+            String(item.code || '').toLowerCase().includes(q) ||
+            String(item.code2 || '').toLowerCase().includes(q) ||
+            String(item.note || '').toLowerCase().includes(q)
+          );
+        })
+        .sort((a, b) => {
+          const aHasExp = Boolean(a.expiryDate && a.expiryDate.trim());
+          const bHasExp = Boolean(b.expiryDate && b.expiryDate.trim());
 
-          within_28_items.sort(key=lambda x: (x["days_left"], x["category"], x["title"]))
-          print(f"Total active items within 28 days: {len(within_28_items)} | New milestone/new-item trigger: {has_new_trigger}")
+          if (aHasExp && !bHasExp) return -1;
+          if (!aHasExp && bHasExp) return 1;
 
-          should_send = is_manual_test or (has_new_trigger and len(within_28_items) > 0)
+          if (aHasExp && bHasExp) {
+            const cmp = a.expiryDate.localeCompare(b.expiryDate);
+            if (cmp !== 0) return cmp;
+          }
 
-          if should_send:
-              rows_html = []
-              for idx, it in enumerate(within_28_items, 1):
-                  d = it["days_left"]
-                  if d == 0:
-                      day_badge = '<span style="background:#dc2626;color:#fff;padding:3px 8px;border-radius:6px;font-weight:bold;">今天到期 (0天)</span>'
-                  elif d <= 3:
-                      day_badge = f'<span style="background:#ea580c;color:#fff;padding:3px 8px;border-radius:6px;font-weight:bold;">尚餘 {d} 天</span>'
-                  elif d <= 7:
-                      day_badge = f'<span style="background:#d97706;color:#fff;padding:3px 8px;border-radius:6px;font-weight:bold;">尚餘 {d} 天</span>'
-                  else:
-                      day_badge = f'<span style="background:#0284c7;color:#fff;padding:3px 8px;border-radius:6px;font-weight:bold;">尚餘 {d} 天</span>'
+          const amtA = parseNumericAmount(a.amount);
+          const amtB = parseNumericAmount(b.amount);
+          if (amtA !== amtB) return amtA - amtB;
 
-                  bg = "#ffffff" if idx % 2 == 1 else "#f8fafc"
-                  rows_html.append(f"""
-                  <tr style="background:{bg};border-bottom:1px solid #e2e8f0;">
-                    <td style="padding:10px 8px;font-size:12px;color:#475569;">{html.escape(it['reason'])}</td>
-                    <td style="padding:10px 8px;font-size:13px;color:#334155;">{html.escape(it['category'])}</td>
-                    <td style="padding:10px 8px;font-size:14px;font-weight:bold;color:#0f172a;">{html.escape(it['title'])}</td>
-                    <td style="padding:10px 8px;font-size:13px;font-weight:bold;color:#059669;">{html.escape(str(it['amount']))}</td>
-                    <td style="padding:10px 8px;font-size:13px;font-family:monospace;color:#334155;">{html.escape(it['expiry'])}</td>
-                    <td style="padding:10px 8px;font-size:13px;text-align:center;">{day_badge}</td>
-                    <td style="padding:10px 8px;font-size:12px;font-family:monospace;color:#475569;">{html.escape(it['code'])}</td>
-                  </tr>
-                  """)
+          return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        });
+    }
 
-              if rows_html:
-                  table_section = f"""
-                  <table style="width:100%;border-collapse:collapse;margin-top:12px;border:1px solid #cbd5e1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
-                    <thead>
-                      <tr style="background:#1e293b;color:#ffffff;text-align:left;font-size:13px;">
-                        <th style="padding:10px 8px;">提醒狀態</th>
-                        <th style="padding:10px 8px;">目錄</th>
-                        <th style="padding:10px 8px;">品名</th>
-                        <th style="padding:10px 8px;">面額</th>
-                        <th style="padding:10px 8px;">有效期限</th>
-                        <th style="padding:10px 8px;text-align:center;">距離到期</th>
-                        <th style="padding:10px
+    function drawBarcodeToElements(code, format, svgEl, qrContainerEl, height = 56, width = 2, qrImageDataUrl = '') {
+      if (!code && !qrImageDataUrl) return;
+      if (format === 'QR') {
+        if (svgEl) svgEl.classList.add('hidden');
+        if (qrContainerEl) {
+          qrContainerEl.classList.remove('hidden');
+          qrContainerEl.innerHTML = '';
+          const qrSize = Math.min(230, Math.max(108, Math.round(height * 1.95)));
+
+          if (qrImageDataUrl) {
+            const img = document.createElement('img');
+            img.src = qrImageDataUrl;
+            img.alt = code || 'QR Code';
+            img.style.width = qrSize + 'px';
+            img.style.height = qrSize + 'px';
+            img.style.objectFit = 'contain';
+            img.style.imageRendering = 'pixelated';
+            qrContainerEl.appendChild(img);
+            if (code) {
+              const textTag = document.createElement('div');
+              textTag.className = 'text-[11px] font-mono text-slate-700 mt-1.5 break-all';
+              textTag.textContent = code;
+              qrContainerEl.appendChild(textTag);
+            }
+            return;
+          }
+
+          if (typeof window.QRCode === 'function') {
+            try {
+              new window.QRCode(qrContainerEl, {
+                text: code,
+                width: qrSize,
+                height: qrSize,
+                colorDark: '#000000',
+                colorLight: '#ffffff',
+                correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.H : 2
+              });
+              const textTag = document.createElement('div');
+              textTag.className = 'text-[11px] font-mono text-slate-700 mt-1.5 break-all';
+              textTag.textContent = code;
+              qrContainerEl.appendChild(textTag);
+              return;
+            } catch (e) {}
+          }
+
+          const fallbackDiv = document.createElement('div');
+          fallbackDiv.className = 'p-3 border border-slate-300 rounded-xl bg-slate-50 text-slate-900 font-mono text-sm font-bold break-all';
+          fallbackDiv.textContent = code;
+          qrContainerEl.appendChild(fallbackDiv);
+        }
+      } else {
+        // 若有從原圖精準裁切並銳化的原始一維條碼圖，直接顯示原圖（線條粗細、壓縮模式 100% 與原圖一模一樣！）
+        if (qrImageDataUrl && qrContainerEl) {
+          if (svgEl) svgEl.classList.add('hidden');
+          qrContainerEl.classList.remove('hidden');
+          qrContainerEl.innerHTML = '';
+          const img = document.createElement('img');
+          img.src = qrImageDataUrl;
+          img.alt = code || 'Barcode';
+          img.style.maxHeight = Math.max(62, Math.round(height * 1.15)) + 'px';
+          img.style.maxWidth = '100%';
+          img.style.width = 'auto';
+          img.style.height = 'auto';
+          img.style.objectFit = 'contain';
+          img.style.imageRendering = 'pixelated';
+          qrContainerEl.appendChild(img);
+          if (code) {
+            const textTag = document.createElement('div');
+            textTag.className = 'text-xs font-mono font-bold text-slate-900 mt-1 tracking-wider';
+            textTag.textContent = code;
+            qrContainerEl.appendChild(textTag);
+          }
+          return;
+        }
+        if (qrContainerEl) qrContainerEl.classList.add('hidden');
+        if (svgEl) {
+          svgEl.classList.remove('hidden');
+          if (typeof window.JsBarcode === 'function') {
+            try {
+              window.JsBarcode(svgEl, code, {
+                format: format || 'CODE128',
+                lineColor: '#000000',
+                background: '#ffffff',
+                width: width,
+                height: height,
+                displayValue: true,
+                fontSize: 14,
+                margin: 6
+              });
+            } catch (e) {
+              try {
+                window.JsBarcode(svgEl, code, {
+                  format: 'CODE128',
+                  lineColor: '#000000',
+                  background: '#ffffff',
+                  width: width,
+                  height: height,
+                  displayValue: true,
+                  fontSize: 14,
+                  margin: 6
+                });
+              } catch (e2) {}
+            }
+          }
+        }
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function renderCards() {
+      const grid = document.getElementById('cardsGrid');
+      const q = (document.getElementById('searchInput')?.value || '').trim();
+      const isSearching = Boolean(q);
+      const isTrashView = currentCategory === '__TRASH__';
+      const list = getFilteredItems();
+      document.getElementById('countLabel').textContent = isTrashView
+        ? (isSearching ? `垃圾桶搜尋「${q}」：共 ${list.length} 張` : `垃圾桶：共 ${list.length} 張已使用/待清除條碼`)
+        : (isSearching ? `全目錄搜尋「${q}」：共 ${list.length} 張` : `${currentCategory}：共 ${list.length} 張`);
+      grid.innerHTML = '';
+
+      if (isTrashView) {
+        const trashHeader = document.createElement('div');
+        trashHeader.className = 'flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-rose-950/35 border border-rose-500/30 text-xs';
+        trashHeader.innerHTML = `
+          <span class="text-rose-200/90">已使用的條碼會暫存於此，可隨時還原或一鍵永久清除</span>
+          ${list.length > 0 ? `<button type="button" onclick="emptyTrash()" class="shrink-0 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold shadow">清空垃圾桶 (${list.length})</button>` : ''}
+        `;
+        grid.appendChild(trashHeader);
+      }
+
+      if (list.length === 0) {
+        const emptyDiv = document.createElement('div');
+        emptyDiv.className = 'text-center py-14 px-4 rounded-2xl border border-dashed border-slate-800 text-slate-400';
+        emptyDiv.innerHTML = isTrashView
+          ? `<p class="text-sm">${isSearching ? `垃圾桶中找不到符合「${escapeHtml(q)}」的條碼` : '垃圾桶目前是空的'}</p>`
+          : (isSearching
+            ? `<p class="text-sm mb-3">在所有目錄中都找不到符合「${escapeHtml(q)}」的條碼</p>
+               <button type="button" onclick="clearSearchInput()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold">清除搜尋條件</button>`
+            : `<p class="text-sm mb-2">目前「${escapeHtml(currentCategory)}」還沒有任何條碼</p>
+               <button type="button" onclick="openAddModal()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ 立即新增條碼</button>`);
+        grid.appendChild(emptyDiv);
+        return;
+      }
+
+      list.forEach((item, idx) => {
+        const hasTwo = Boolean(item.code2 && item.code2.trim());
+        const amountText = formatAmountDisplay(item.amount);
+        const expInfo = formatExpiryInfo(item.expiryDate);
+
+        const card = document.createElement('div');
+        card.className = isTrashView
+          ? 'bg-slate-900/75 border border-rose-900/50 hover:border-rose-500/50 rounded-2xl p-4 transition cursor-pointer shadow-sm'
+          : 'bg-slate-900 border border-slate-800 hover:border-blue-500/60 rounded-2xl p-4 transition cursor-pointer shadow-sm';
+        card.onclick = () => openFullscreen(idx);
+
+        const showCatBadge = isSearching || isTrashView;
+        const actionsHtml = isTrashView
+          ? `
+              <button type="button" data-act="restore" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-300 text-xs font-bold flex items-center gap-1 transition" title="還原回原分類">
+                <span>↩ 還原</span>
+              </button>
+              <button type="button" data-act="permDel" class="px-2.5 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-300 text-xs font-bold flex items-center gap-1 transition" title="永久刪除">
+                <span>✕ 清除</span>
+              </button>
+            `
+          : `
+              <button type="button" data-act="copy1" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 transition" title="${hasTwo ? '複製第一段條碼' : '複製條碼'}">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                <span>${hasTwo ? '複製1' : '複製'}</span>
+              </button>
+              ${hasTwo ? `
+              <button type="button" data-act="copy2" class="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1 transition" title="複製第二段條碼">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                <span>複製2</span>
+              </button>` : ''}
+              <button type="button" data-act="pin" class="p-1.5 rounded-lg hover:bg-slate-800 ${item.pinned ? 'text-amber-400' : 'text-slate-500'}" title="置頂">★</button>
+              <button type="button" data-act="edit" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white" title="編輯">✎</button>
+              <button type="button" data-act="del" class="p-1.5 rounded-lg hover:bg-slate-800 text-rose-400 hover:text-rose-300" title="丟入垃圾桶">🗑</button>
+            `;
+
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2 mb-2">
+            <div class="flex items-center gap-2 flex-wrap min-h-[28px]">
+              ${showCatBadge ? `<span class="px-2 py-0.5 rounded-md ${isTrashView ? 'bg-amber-500/20 border border-amber-500/40 text-amber-300' : 'bg-blue-500/20 text-blue-300'} text-[11px] font-bold">原分類：${escapeHtml(item.category || '未分類')}</span>` : ''}
+              <span class="text-xs ${expInfo.badgeClass}">${escapeHtml(expInfo.text)}</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0" data-actions="true">
+              ${actionsHtml}
+            </div>
+          </div>
+          <div class="flex items-start justify-between gap-3 ${item.note ? 'mb-0.5' : 'mb-2.5'}">
+            <div class="min-w-0 flex-1">
+              <h3 class="text-base font-bold text-white leading-snug break-words">${escapeHtml(item.title || '未命名條碼')}</h3>
+              ${item.note ? `<p class="text-xs text-slate-400 mt-0.5 mb-2.5">${escapeHtml(item.note)}</p>` : ''}
+            </div>
+            ${amountText ? `<div class="shrink-0 px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xl font-black tracking-tight shadow-sm leading-none">${escapeHtml(amountText)}</div>` : ''}
+          </div>
+          <div class="bg-white rounded-xl p-3 space-y-2 text-center ${isTrashView ? 'opacity-85' : ''}">
+            <div>
+              ${hasTwo ? '<div class="text-[10px] font-bold text-slate-400 text-center">第一段條碼</div>' : ''}
+              <svg id="card-svg1-${item.id}" class="barcode-svg max-h-16"></svg>
+              <div id="card-qr1-${item.id}" class="hidden qr-box"></div>
+            </div>
+            ${hasTwo ? `
+              <div class="border-t border-dashed border-slate-200 pt-2">
+                <div class="text-[10px] font-bold text-slate-400 text-center">第二段條碼</div>
+                <svg id="card-svg2-${item.id}" class="barcode-svg max-h-16"></svg>
+                <div id="card-qr2-${item.id}" class="hidden qr-box"></div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+
+        card.querySelector('[data-actions="true"]').addEventListener('click', e => e.stopPropagation());
+        if (isTrashView) {
+          card.querySelector('[data-act="restore"]').addEventListener('click', e => { e.stopPropagation(); restoreCard(item.id); });
+          card.querySelector('[data-act="permDel"]').addEventListener('click', e => { e.stopPropagation(); permanentlyDeleteCard(item.id); });
+        } else {
+          card.querySelector('[data-act="copy1"]').addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code, hasTwo ? '第一段' : '條碼'); });
+          const copy2Btn = card.querySelector('[data-act="copy2"]');
+          if (copy2Btn) copy2Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code2, '第二段'); });
+          card.querySelector('[data-act="pin"]').addEventListener('click', e => { e.stopPropagation(); togglePin(item.id); });
+          card.querySelector('[data-act="edit"]').addEventListener('click', e => { e.stopPropagation(); openEditModal(item.id); });
+          card.querySelector('[data-act="del"]').addEventListener('click', e => { e.stopPropagation(); deleteCard(item.id); });
+        }
+
+        grid.appendChild(card);
+
+        drawBarcodeToElements(item.code, item.format, document.getElementById(`card-svg1-${item.id}`), document.getElementById(`card-qr1-${item.id}`), 56, 1.8, item.qrImage || '');
+        if (hasTwo) {
+          drawBarcodeToElements(item.code2, item.format2, document.getElementById(`card-svg2-${item.id}`), document.getElementById(`card-qr2-${item.id}`), 56, 1.8, item.qrImage2 || '');
+        }
+      });
+    }
+
+    function copyCodeText(text, label = '') {
+      if (!text) return;
+      const showToast = () => {
+        const toast = document.getElementById('copyToast');
+        if (!toast) return;
+        toast.textContent = `✓ 已複製${label ? label + '：' : '：'}${text}`;
+        toast.classList.remove('hidden');
+        clearTimeout(window.__copyToastTimer);
+        window.__copyToastTimer = setTimeout(() => toast.classList.add('hidden'), 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(showToast).catch(() => {
+          fallbackCopyText(text);
+          showToast();
+        });
+      } else {
+        fallbackCopyText(text);
+        showToast();
+      }
+    }
+
+    function fallbackCopyText(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+
+    function togglePin(id) {
+      items = items.map(i => (i.id === id ? { ...i, pinned: !i.pinned } : i));
+      saveAll();
+      renderCards();
+    }
+
+    function deleteCard(id) {
+      const target = items.find(i => i.id === id);
+      if (!target) return;
+      showConfirmDialog(
+        '移至垃圾桶',
+        `確定要將「${target.title || '此條碼'}」（分類：${target.category || '未分類'}）丟入垃圾桶嗎？`,
+        [
+          { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold' },
+          {
+            label: '丟入垃圾桶',
+            className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
+            onClick: () => {
+              items = items.map(i => (i.id === id ? { ...i, deleted: true, deletedAt: new Date().toISOString() } : i));
+              saveAll();
+              renderCategories();
+              renderCards();
+            }
+          }
+        ]
+      );
+    }
+
+    function restoreCard(id) {
+      const target = items.find(i => i.id === id);
+      if (!target) return;
+      const targetCat = target.category || DEFAULT_CATS[0];
+      if (!categories.includes(targetCat)) {
+        categories.push(targetCat);
+      }
+      items = items.map(i => (i.id === id ? { ...i, deleted: false, deletedAt: '' } : i));
+      saveAll();
+      renderCategories();
+      renderCards();
+    }
+
+    function permanentlyDeleteCard(id) {
+      const target = items.find(i => i.id === id);
+      if (!target) return;
+      showConfirmDialog(
+        '永久清除',
+        `確定要將「${target.title || '此條碼'}」從垃圾桶永久清除嗎？清除後將無法復原。`,
+        [
+          { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold' },
+          {
+            label: '永久清除',
+            className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
+            onClick: () => {
+              items = items.filter(i => i.id !== id);
+              saveAll();
+              renderCategories();
+              renderCards();
+            }
+          }
+        ]
+      );
+    }
+
+    function emptyTrash() {
+      const trashCount = items.filter(i => i.deleted).length;
+      if (!trashCount) return;
+      showConfirmDialog(
+        '清空垃圾桶',
+        `確定要永久清除垃圾桶內的全部 ${trashCount} 張條碼嗎？清除後將無法復原。`,
+        [
+          { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold' },
+          {
+            label: '全部永久清除',
+            className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
+            onClick: () => {
+              items = items.filter(i => !i.deleted);
+              saveAll();
+              renderCategories();
+              renderCards();
+            }
+          }
+        ]
+      );
+    }
+
+    function openFullscreen(index) {
+      fullscreenList = getFilteredItems();
+      if (!fullscreenList.length) return;
+      fullscreenIndex = Math.max(0, Math.min(index, fullscreenList.length - 1));
+      document.getElementById('fullscreenModal').classList.remove('hidden');
+      renderFullscreenCard();
+      try {
+        if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      } catch (e) {}
+    }
+
+    function closeFullscreen() {
+      document.getElementById('fullscreenModal').classList.add('hidden');
+      try {
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+      } catch (e) {}
+      renderCards();
+    }
+
+    function renderFullscreenCard() {
+      const item = fullscreenList[fullscreenIndex];
+      if (!item) {
+        closeFullscreen();
+        return;
+      }
+      document.getElementById('fsCategoryBadge').textContent = item.category;
+      document.getElementById('fsIndexIndicator').textContent = `第 ${fullscreenIndex + 1} / ${fullscreenList.length} 張`;
+      document.getElementById('fsTitle').textContent = item.title || '未命名條碼';
+
+      const amtText = formatAmountDisplay(item.amount);
+      const amtBadge = document.getElementById('fsAmountBadge');
+      if (amtText) {
+        amtBadge.textContent = amtText;
+        amtBadge.classList.remove('hidden');
+      } else {
+        amtBadge.classList.add('hidden');
+      }
+
+      const expInfo = formatExpiryInfo(item.expiryDate);
+      const expEl = document.getElementById('fsExpiryLabel');
+      expEl.textContent = expInfo.text;
+      expEl.className = `text-xs font-bold text-center mb-1 ${expInfo.fsClass}`;
+
+      document.getElementById('fsNote').textContent = item.note || '';
+
+      document.getElementById('fsPrevBtn').disabled = fullscreenIndex <= 0;
+      document.getElementById('fsNextBtn').disabled = fullscreenIndex >= fullscreenList.length - 1;
+
+      const hasTwo = Boolean(item.code2 && item.code2.trim());
+      const container = document.getElementById('fsBarcodesContainer');
+      container.innerHTML = `
+        <div class="w-full p-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-extrabold text-blue-600">${hasTwo ? '① 第一段條碼' : ''}</span>
+            <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '${hasTwo ? '第一段' : '條碼'}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+              複製條碼號碼
+            </button>
+          </div>
+          <svg id="fs-svg1" class="barcode-svg"></svg>
+          <div id="fs-qr1" class="hidden qr-box"></div>
+        </div>
+        ${hasTwo ? `
+          <div class="w-full p-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-extrabold text-amber-600">② 第二段條碼</span>
+              <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code2, '第二段')" class="px-3 py-1.5 rounded-xl bg-amber-600 active:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                複製第二段號碼
+              </button>
+            </div>
+            <svg id="fs-svg2" class="barcode-svg"></svg>
+            <div id="fs-qr2" class="hidden qr-box"></div>
+          </div>
+        ` : ''}
+      `;
+
+      const barHeight = hasTwo ? 82 : 115;
+      drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), barHeight, 2.3, item.qrImage || '');
+      if (hasTwo) {
+        drawBarcodeToElements(item.code2, item.format2, document.getElementById('fs-svg2'), document.getElementById('fs-qr2'), barHeight, 2.3, item.qrImage2 || '');
+      }
+    }
+
+    function navigateFullscreen(delta) {
+      const next = fullscreenIndex + delta;
+      if (next >= 0 && next < fullscreenList.length) {
+        fullscreenIndex = next;
+        renderFullscreenCard();
+      }
+    }
+
+    function deleteCurrentFullscreenCard() {
+      const item = fullscreenList[fullscreenIndex];
+      if (!item) return;
+      const isAlreadyTrash = Boolean(item.deleted);
+      showConfirmDialog(
+        isAlreadyTrash ? '永久清除' : '用完丟入垃圾桶',
+        isAlreadyTrash
+          ? `確定要將「${item.title || '此條碼'}」從垃圾桶永久清除嗎？`
+          : `已使用完畢，確定要將「${item.title || '此條碼'}」（分類：${item.category || '未分類'}）丟入垃圾桶嗎？`,
+        [
+          { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold' },
+          {
+            label: isAlreadyTrash ? '永久清除' : '丟入垃圾桶',
+            className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
+            onClick: () => {
+              if (isAlreadyTrash) {
+                items = items.filter(i => i.id !== item.id);
+              } else {
+                items = items.map(i => (i.id === item.id ? { ...i, deleted: true, deletedAt: new Date().toISOString() } : i));
+              }
+              saveAll();
+              renderCategories();
+              fullscreenList.splice(fullscreenIndex, 1);
+              if (fullscreenList.length === 0) {
+                closeFullscreen();
+              } else {
+                if (fullscreenIndex >= fullscreenList.length) fullscreenIndex = fullscreenList.length - 1;
+                renderFullscreenCard();
+              }
+            }
+          }
+        ]
+      );
+    }
+
+    let touchStartX = 0;
+    const swipeArea = document.getElementById('fsSwipeArea');
+    swipeArea.addEventListener('touchstart', e => { touchStartX = e.changedTouches[0].screenX; }, { passive: true });
+    swipeArea.addEventListener('touchend', e => {
+      const dx = e.changedTouches[0].screenX - touchStartX;
+      if (Math.abs(dx) > 55) navigateFullscreen(dx < 0 ? 1 : -1);
+    }, { passive: true });
+
+    function populateCategorySelect(selected) {
+      const sel = document.getElementById('inputCategory');
+      sel.innerHTML = '';
+      categories.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c;
+        sel.appendChild(opt);
+      });
+      const target = selected && categories.includes(selected) ? selected : categories[0];
+      sel.value = target;
+    }
+
+    function showSecondBarcode() {
+      document.getElementById('code2Section').classList.remove('hidden');
+      document.getElementById('addCode2BtnWrap').classList.add('hidden');
+      document.getElementById('code1Label').textContent = '第一段條碼';
+    }
+
+    function hideSecondBarcode() {
+      document.getElementById('code2Section').classList.add('hidden');
+      document.getElementById('addCode2BtnWrap').classList.remove('hidden');
+      document.getElementById('code1Label').textContent = '條碼內容';
+      document.getElementById('inputCode2').value = '';
+      currentModalQrImg2 = '';
+    }
+
+    function openAddModal() {
+      editingId = null;
+      currentModalQrImg1 = '';
+      currentModalQrImg2 = '';
+      const defaultCat = currentCategory === '__TRASH__' ? (categories[0] || DEFAULT_CATS[0]) : currentCategory;
+      document.getElementById('modalTitle').textContent = '新增條碼';
+      populateCategorySelect(defaultCat);
+      document.getElementById('inputTitle').value = '';
+      document.getElementById('inputAmount').value = '';
+      document.getElementById('inputExpiry').value = '';
+      document.getElementById('inputCode1').value = '';
+      document.getElementById('inputFormat1').value = defaultCat.includes('載具') ? 'CODE39' : 'CODE128';
+      document.getElementById('inputCode2').value = '';
+      document.getElementById('inputFormat2').value = 'CODE128';
+      document.getElementById('inputNote').value = '';
+      hideSecondBarcode();
+      hideScanBanner();
+      updateFormPreview();
+      document.getElementById('cardModal').classList.remove('hidden');
+    }
+
+    function openEditModal(id) {
+      const item = items.find(i => i.id === id);
+      if (!item) return;
+      editingId = id;
+      currentModalQrImg1 = item.qrImage || '';
+      currentModalQrImg2 = item.qrImage2 || '';
+      document.getElementById('modalTitle').textContent = '編輯條碼';
+      populateCategorySelect(item.category);
+      document.getElementById('inputTitle').value = item.title || '';
+      document.getElementById('inputAmount').value = item.amount || '';
+      document.getElementById('inputExpiry').value = item.expiryDate || '';
+      document.getElementById('inputCode1').value = item.code || '';
+      document.getElementById('inputFormat1').value = item.format || 'CODE128';
+      document.getElementById('inputCode2').value = item.code2 || '';
+      document.getElementById('inputFormat2').value = item.format2 || 'CODE128';
+      document.getElementById('inputNote').value = item.note || '';
+      if (item.code2 && item.code2.trim()) {
+        showSecondBarcode();
+      } else {
+        hideSecondBarcode();
+      }
+      hideScanBanner();
+      updateFormPreview();
+      document.getElementById('cardModal').classList.remove('hidden');
+    }
+
+    function closeCardModal() {
+      stopCameraScanner();
+      document.getElementById('cardModal').classList.add('hidden');
+    }
+
+    function updateFormPreview(isManualEdit = false) {
+      if (isManualEdit) {
+        currentModalQrImg1 = '';
+        currentModalQrImg2 = '';
+      }
+      const c1 = document.getElementById('inputCode1').value.trim();
+      const f1 = document.getElementById('inputFormat1').value;
+      const box1 = document.getElementById('previewBox1');
+      if (c1) {
+        box1.classList.remove('hidden');
+        drawBarcodeToElements(c1, f1, document.getElementById('previewSvg1'), document.getElementById('previewQr1'), 54, 1.8, currentModalQrImg1);
+      } else {
+        box1.classList.add('hidden');
+      }
+
+      const c2 = document.getElementById('inputCode2').value.trim();
+      const f2 = document.getElementById('inputFormat2').value;
+      const box2 = document.getElementById('previewBox2');
+      if (c2) {
+        box2.classList.remove('hidden');
+        drawBarcodeToElements(c2, f2, document.getElementById('previewSvg2'), document.getElementById('previewQr2'), 54, 1.8, currentModalQrImg2);
+      } else {
+        box2.classList.add('hidden');
+      }
+    }
+
+    function saveCard() {
+      const category = document.getElementById('inputCategory').value || currentCategory || categories[0];
+      if (!categories.includes(category)) categories.push(category);
+
+      const sameCatCount = items.filter(i => !i.deleted && i.category === category).length;
+      const title = document.getElementById('inputTitle').value.trim() || `${category} #${sameCatCount + 1}`;
+      const amount = document.getElementById('inputAmount').value.trim();
+      const expiryDate = document.getElementById('inputExpiry').value.trim();
+      const code = document.getElementById('inputCode1').value.trim();
+      const format = document.getElementById('inputFormat1').value;
+      const code2 = document.getElementById('inputCode2').value.trim();
+      const format2 = document.getElementById('inputFormat2').value;
+      const note = document.getElementById('inputNote').value.trim();
+      const qrImage = currentModalQrImg1 || '';
+      const qrImage2 = currentModalQrImg2 || '';
+
+      if (!code) {
+        showScanBanner('請先輸入或掃描條碼內容再儲存！', 'warn');
+        return;
+      }
+
+      if (editingId) {
+        items = items.map(i => (i.id === editingId ? { ...i, category, title, amount, expiryDate, code, format, qrImage, code2, format2, qrImage2, note } : i));
+      } else {
+        items.unshift({
+          id: 'bc-' + Date.now(),
+          category,
+          title,
+          amount,
+          expiryDate,
+          code,
+          format,
+          qrImage,
+          code2,
+          format2,
+          qrImage2,
+          note,
+          pinned: false
+        });
+      }
+
+      currentCategory = category;
+      saveAll();
+      closeCardModal();
+      renderCategories();
+      renderCards();
+    }
+
+    function showScanBanner(msg, type = 'info') {
+      const el = document.getElementById('scanStatusBanner');
+      if (!el) return;
+      el.classList.remove('hidden', 'bg-emerald-950/80', 'border-emerald-500/40', 'text-emerald-300', 'bg-amber-950/80', 'border-amber-500/40', 'text-amber-300', 'bg-blue-950/80', 'border-blue-500/40', 'text-blue-300');
+      if (type === 'success') el.classList.add('bg-emerald-950/80', 'border-emerald-500/40', 'text-emerald-300');
+      else if (type === 'warn') el.classList.add('bg-amber-950/80', 'border-amber-500/40', 'text-amber-300');
+      else el.classList.add('bg-blue-950/80', 'border-blue-500/40', 'text-blue-300');
+      el.textContent = msg;
+    }
+
+    function hideScanBanner() {
+      const el = document.getElementById('scanStatusBanner');
+      if (el) el.classList.add('hidden');
+    }
+
+    async function handleImageUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      showScanBanner('正在智慧辨識圖片中的條碼與 QR Code...', 'info');
+
+      try {
+        const drawable = await loadDrawableFromFile(file);
+        const detected = await detectBarcodesSmart(drawable);
+
+        if (detected.length === 0) {
+          showScanBanner('未能自動辨識出清晰條碼或 QR Code，請確認圖片裁切清楚或改用手動輸入。', 'warn');
+        } else if (detected.length === 1) {
+          hideSecondBarcode();
+          currentModalQrImg1 = detected[0].qrImage || '';
+          currentModalQrImg2 = '';
+          document.getElementById('inputCode1').value = detected[0].value;
+          document.getElementById('inputFormat1').value = detected[0].format;
+          if (!document.getElementById('inputTitle').value) {
+            document.getElementById('inputTitle').value = document.getElementById('inputCategory').value;
+          }
+          updateFormPreview(false);
+          showScanBanner(`已自動偵測到 1 組${detected[0].format === 'QR' ? ' QR Code（完整保留原圖）' : (detected[0].qrImage ? '條碼（完整保留原圖線條）' : '條碼')}（${detected[0].value}）！`, 'success');
+        } else {
+          showSecondBarcode();
+          currentModalQrImg1 = detected[0].qrImage || '';
+          currentModalQrImg2 = detected[1].qrImage || '';
+          document.getElementById('inputCode1').value = detected[0].value;
+          document.getElementById('inputFormat1').value = detected[0].format;
+          document.getElementById('inputCode2').value = detected[1].value;
+          document.getElementById('inputFormat2').value = detected[1].format;
+          const hasBothTypes = (detected[0].format === 'QR') !== (detected[1].format === 'QR');
+          if (!document.getElementById('inputTitle').value) {
+            document.getElementById('inputTitle').value = hasBothTypes ? document.getElementById('inputCategory').value : '7-11 雙條碼商品卡';
+          }
+          updateFormPreview(false);
+          const label0 = detected[0].format === 'QR' ? 'QR Code' : '條碼';
+          const label1 = detected[1].format === 'QR' ? 'QR Code' : '條碼';
+          showScanBanner(`已同時偵測到 ${label0} 與 ${label1}（${detected[0].value}），兩者皆已完整保留原圖並呈現！`, 'success');
+        }
+      } catch (err) {
+        console.error('Image load error:', err);
+        showScanBanner(`圖片讀取失敗（${err && err.message ? err.message : '格式不支援'}），請改從相簿選取截圖或手動輸入。`, 'warn');
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    async function loadDrawableFromFile(file) {
+      if (typeof createImageBitmap === 'function') {
+        try {
+          const bmp = await createImageBitmap(file);
+          return { source: bmp, width: bmp.width, height: bmp.height };
+        } catch (e) {}
+      }
+
+      try {
+        const objUrl = URL.createObjectURL(file);
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => { URL.revokeObjectURL(objUrl); resolve(el); };
+          el.onerror = (err) => { URL.revokeObjectURL(objUrl); reject(err); };
+          el.src = objUrl;
+        });
+        return { source: img, width: img.naturalWidth || img.width, height: img.naturalHeight || img.height };
+      } catch (e) {}
+
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => resolve(e.target.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = dataUrl;
+      });
+      return { source: img, width: img.naturalWidth || img.width, height: img.naturalHeight || img.height };
+    }
+
+    function mapFormat(rawFmt) {
+      const f = String(rawFmt || '').toUpperCase();
+      if (f.includes('QR')) return 'QR';
+      if (f.includes('39')) return 'CODE39';
+      if (f.includes('EAN_13') || f.includes('EAN13')) return 'EAN13';
+      return 'CODE128';
+    }
+
+    function buildPaddedCanvas(drawable, sx, sy, sw, sh, targetWidth, mode = 'normal', padX = 72, padY = 36) {
+      const scale = targetWidth / Math.max(sw, 1);
+      const dw = Math.max(40, Math.round(sw * scale));
+      const dh = Math.max(40, Math.round(sh * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = dw + padX * 2;
+      canvas.height = dh + padY * 2;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingEnabled = mode === 'normal';
+      ctx.drawImage(drawable.source, sx, sy, sw, sh, padX, padY, dw, dh);
+
+      if (mode === 'threshold') {
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          const v = lum < 175 ? 0 : 255;
+          d[i] = v;
+          d[i + 1] = v;
+          d[i + 2] = v;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+      return { canvas, ctx, scale, pad: padY };
+    }
+
+    async function scanSingleCanvas(canvas, ctx, sy, scale, pad, rawCandidates, scanMode = 'both') {
+      if ((scanMode === 'both' || scanMode === 'qr') && typeof window.jsQR === 'function') {
+        try {
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const qr = window.jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
+          if (qr && qr.data) {
+            const topY = qr.location ? Math.max(0, (qr.location.topLeftCorner.y - pad) / scale) : 0;
+            const bottomY = qr.location
+              ? Math.max(topY + 40, (Math.max(qr.location.bottomLeftCorner.y, qr.location.bottomRightCorner.y) - pad) / scale)
+              : topY + 80;
+            let croppedQrUrl = '';
+            if (qr.location) {
+              try {
+                const pts = [
+                  qr.location.topLeftCorner,
+                  qr.location.topRightCorner,
+                  qr.location.bottomRightCorner,
+                  qr.location.bottomLeftCorner
+                ];
+                const xs = pts.map(p => p.x);
+                const ys = pts.map(p => p.y);
+                const minX = Math.min(...xs);
+                const maxX = Math.max(...xs);
+                const minY = Math.min(...ys);
+                const maxY = Math.max(...ys);
+                const boxSize = Math.max(maxX - minX, maxY - minY);
+                const margin = Math.max(10, Math.round(boxSize * 0.08));
+                const cx = Math.max(0, Math.floor(minX - margin));
+                const cy = Math.max(0, Math.floor(minY - margin));
+                const cw = Math.min(canvas.width - cx, Math.ceil(boxSize + margin * 2));
+                const ch = Math.min(canvas.height - cy, Math.ceil(boxSize + margin * 2));
+                if (cw > 20 && ch > 20) {
+                  const cropCanvas = document.createElement('canvas');
+                  cropCanvas.width = 260;
+                  cropCanvas.height = 260;
+                  const cctx = cropCanvas.getContext('2d');
+                  cctx.fillStyle = '#ffffff';
+                  cctx.fillRect(0, 0, 260, 260);
+                  cctx.imageSmoothingEnabled = false;
+                  cctx.drawImage(canvas, cx, cy, cw, ch, 12, 12, 236, 236);
+                  croppedQrUrl = cropCanvas.toDataURL('image/png');
+                }
+              } catch (cropErr) {}
+            }
+            rawCandidates.push({
+              value: qr.data.trim(),
+              format: 'QR',
+              qrImage: croppedQrUrl,
+              y: sy + topY,
+              bottomY: sy + bottomY,
+              h: bottomY - topY,
+              source: 'jsqr'
+            });
+          }
+        } catch (e) {}
+      }
+
+      if ('BarcodeDetector' in window) {
+        try {
+          const detector = new BarcodeDetector();
+          const found = await detector.detect(canvas);
+          for (const f of found) {
+            const val = (f.rawValue || '').trim();
+            if (!val) continue;
+            const fmt = mapFormat(f.format);
+            if (scanMode === '1d' && fmt === 'QR') continue;
+            if (scanMode === 'qr' && fmt !== 'QR') continue;
+            const boxY = f.boundingBox ? Math.max(0, (f.boundingBox.y - pad) / scale) : 0;
+            const boxH = f.boundingBox ? f.boundingBox.height / scale : 20;
+            rawCandidates.push({
+              value: val,
+              format: fmt,
+              y: sy + boxY,
+              h: boxH,
+              source: 'native'
+            });
+          }
+        } catch (e) {}
+      }
+
+      if (window.ZXing) {
+        const dataUrl = canvas.toDataURL('image/png');
+        if (scanMode === 'both' || scanMode === 'qr') {
+          try {
+            const qrReader = new ZXing.BrowserQRCodeReader();
+            const qrRes = await qrReader.decodeFromImageUrl(dataUrl);
+            if (qrRes && qrRes.text) {
+              rawCandidates.push({
+                value: qrRes.text.trim(),
+                format: 'QR',
+                y: sy + (canvas.height - pad * 2) / scale * 0.35,
+                h: 40,
+                source: 'zxing-qr'
+              });
+            }
+          } catch (e) {}
+        }
+
+        if (scanMode === 'both' || scanMode === '1d') {
+          try {
+            const hints = new Map();
+            if (window.ZXing.DecodeHintType && window.ZXing.BarcodeFormat) {
+              hints.set(window.ZXing.DecodeHintType.TRY_HARDER, true);
+              hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [
+                window.ZXing.BarcodeFormat.CODE_128,
+                window.ZXing.BarcodeFormat.CODE_39,
+                window.ZXing.BarcodeFormat.CODE_93,
+                window.ZXing.BarcodeFormat.EAN_13,
+                window.ZXing.BarcodeFormat.EAN_8,
+                window.ZXing.BarcodeFormat.UPC_A,
+                window.ZXing.BarcodeFormat.UPC_E,
+                window.ZXing.BarcodeFormat.ITF,
+                window.ZXing.BarcodeFormat.CODABAR
+              ]);
+            }
+            const oneDReader = new ZXing.BrowserMultiFormatReader(hints);
+            const res = await oneDReader.decodeFromImageUrl(dataUrl);
+            if (res && res.text) {
+              const estY = (res.resultPoints && res.resultPoints.length)
+                ? Math.max(0, (res.resultPoints[0].y - pad) / scale)
+                : (canvas.height - pad * 2) / scale * 0.5;
+              rawCandidates.push({
+                value: res.text.trim(),
+                format: mapFormat(res.format),
+                y: sy + estY,
+                h: 30,
+                source: 'zxing-1d'
+              });
+            }
+          } catch (e) {}
+        }
+      }
+    }
+
+    function rotateCanvas90(srcCanvas) {
+      const rot = document.createElement('canvas');
+      rot.width = srcCanvas.height;
+      rot.height = srcCanvas.width;
+      const rctx = rot.getContext('2d', { willReadFrequently: true });
+      rctx.fillStyle = '#ffffff';
+      rctx.fillRect(0, 0, rot.width, rot.height);
+      rctx.translate(rot.width / 2, rot.height / 2);
+      rctx.rotate(Math.PI / 2);
+      rctx.drawImage(srcCanvas, -srcCanvas.width / 2, -srcCanvas.height / 2);
+      return { canvas: rot, ctx: rctx };
+    }
+
+    // ====== 內建抗鋸齒補償一維條碼像素級解碼器（專治手機截圖 JPEG 壓縮導致黑條變細的問題） ======
+    const CODE128_PATTERNS = [
+      "212222","222122","222221","121223","121322","131222","122213","122312","132212","221213",
+      "221312","231212","112232","122132","122231","113222","123122","123221","223211","221132",
+      "221231","213212","223112","312131","311222","321122","321221","312212","322112","322211",
+      "212123","212321","232121","111323","131123","131321","112313","132113","132311","211313",
+      "231113","231311","112133","112331","132131","113123","113321","133121","313121","211331",
+      "231131","213113","213311","213131","311123","311321","331121","312113","312311","332111",
+      "314111","221411","431111","111224","111422","121124","121421","141122","141221","112214",
+      "112412","122114","122411","142112","142211","241211","221114","413111","241112","134111",
+      "111242","121142","121241","114212","124112","124211","411212","421112","421211","212141",
+      "214121","412121","111143","111341","131141","114113","114311","411113","411311","113141",
+      "114131","311141","411131","211412","211214","211232","2331112"
+    ];
+
+    const CODE39_MAP = {
+      "111221211":"0","211211112":"1","112211112":"2","212211111":"3","111221112":"4",
+      "211221111":"5","112221111":"6","111211212":"7","211211211":"8","112211211":"9",
+      "211112112":"A","112112112":"B","212112111":"C","111122112":"D","211122111":"E",
+      "112122111":"F","111112212":"G","211112211":"H","112112211":"I","111122211":"J",
+      "211111122":"K","112111122":"L","212111121":"M","111121122":"N","211121121":"O",
+      "112121121":"P","111111222":"Q","211111221":"R","112111221":"S","111121221":"T",
+      "221111112":"U","122111112":"V","222111111":"W","121121112":"X","221121111":"Y",
+      "122121111":"Z","121111212":"-","221111211":".","122111211":" ","121121211":"*",
+      "121212111":"$","121211121":"/","121112121":"+","111212121":"%"
+    };
+
+    function decodeCode128Runs(widths) {
+      if (widths.length < 19 || (widths.length - 7) % 6 !== 0) return null;
+      const numSyms = (widths.length - 7) / 6;
+      const totalMods = numSyms * 11 + 13;
+      let totalPx = 0;
+      for (let i = 0; i < widths.length; i++) totalPx += widths[i];
+      const unit = totalPx / totalMods;
+      if (unit < 1.1) return null;
+
+      for (let biasStep = -5; biasStep <= 5; biasStep++) {
+        const bias = biasStep * 0.075 * unit;
+        const matchPat = (offset, isStop) => {
+          const len = isStop ? 7 : 6;
+          let bestIdx = -1, bestErr = 999;
+          for (let idx = 0; idx < CODE128_PATTERNS.length; idx++) {
+            if (isStop !== (idx === 106)) continue;
+            const pat = CODE128_PATTERNS[idx];
+            let err = 0;
+            for (let j = 0; j < len; j++) {
+              const adjW = widths[offset + j] + (j % 2 === 0 ? bias : -bias);
+              const expW = (pat.charCodeAt(j) - 48) * unit;
+              err += Math.abs(adjW - expW) / unit;
+            }
+            if (err < bestErr) {
+              bestErr = err;
+              bestIdx = idx;
+            }
+          }
+          return bestErr < 1.38 ? bestIdx : -1;
+        };
+
+        const sc = matchPat(0, false);
+        if (sc !== 103 && sc !== 104 && sc !== 105) continue;
+        if (matchPat(widths.length - 7, true) !== 106) continue;
+
+        const codes = [sc];
+        let ok = true;
+        for (let pos = 6; pos < widths.length - 7; pos += 6) {
+          const c = matchPat(pos, false);
+          if (c < 0) { ok = false; break; }
+          codes.push(c);
+        }
+        if (!ok) continue;
+
+        const checkDigit = codes[codes.length - 1];
+        let sum = codes[0];
+        for (let i = 1; i < codes.length - 1; i++) {
+          sum += i * codes[i];
+        }
+        if ((sum % 103) !== checkDigit) continue;
+
+        let mode = sc === 103 ? 'A' : (sc === 104 ? 'B' : 'C');
+        let out = '';
+        for (let i = 1; i < codes.length - 1; i++) {
+          const c = codes[i];
+          if (mode === 'C') {
+            if (c === 100) mode = 'B';
+            else if (c === 101) mode = 'A';
+            else if (c < 100) out += (c < 10 ? '0' + c : String(c));
+          } else if (mode === 'B') {
+            if (c === 99) mode = 'C';
+            else if (c === 101) mode = 'A';
+            else if (c < 95) out += String.fromCharCode(c + 32);
+          } else if (mode === 'A') {
+            if (c === 99) mode = 'C';
+            else if (c === 100) mode = 'B';
+            else if (c < 64) out += String.fromCharCode(c + 32);
+            else if (c < 96) out += String.fromCharCode(c - 64);
+          }
+        }
+        if (out.length >= 2) return out;
+      }
+      return null;
+    }
+
+    function decodeCode39Runs(widths) {
+      if (widths.length < 29 || (widths.length + 1) % 10 !== 0) return null;
+      const numChars = (widths.length + 1) / 10;
+      let out = '';
+      for (let c = 0; c < numChars; c++) {
+        const off = c * 10;
+        const slice = widths.slice(off, off + 9);
+        const sorted = [...slice].sort((a, b) => a - b);
+        const thresh = (sorted[5] + sorted[6]) / 2;
+        if (sorted[6] < sorted[5] * 1.35) return null;
+        let pat = '';
+        for (let j = 0; j < 9; j++) pat += slice[j] > thresh ? '2' : '1';
+        const ch = CODE39_MAP[pat];
+        if (!ch) return null;
+        if ((c === 0 || c === numChars - 1) && ch !== '*') return null;
+        if (c > 0 && c < numChars - 1) {
+          if (ch === '*') return null;
+          out += ch;
+        }
+      }
+      return out.length >= 2 ? out : null;
+    }
+
+    function crop1DBarcodeFromCanvas(srcCanvas, x1, x2, hitY, th = 165) {
+      try {
+        const w = srcCanvas.width;
+        const h = srcCanvas.height;
+        const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+        const img = ctx.getImageData(0, 0, w, h).data;
+        const cx1 = Math.max(0, Math.floor(x1));
+        const cx2 = Math.min(w - 1, Math.ceil(x2));
+        if (cx2 - cx1 < 40) return '';
+
+        const rowHasBars = (ry) => {
+          if (ry < 0 || ry >= h) return false;
+          let transitions = 0;
+          let prev = 0;
+          const off = ry * w * 4;
+          for (let x = cx1; x <= cx2; x++) {
+            const p = off + x * 4;
+            const b = (0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2]) < th ? 1 : 0;
+            if (b !== prev) { transitions++; prev = b; }
+          }
+          return transitions >= 18;
+        };
+
+        let topY = hitY;
+        while (topY > 1 && rowHasBars(topY - 1)) topY--;
+        let botY = hitY;
+        while (botY < h - 2 && rowHasBars(botY + 1)) botY++;
+        if (botY - topY < 16) return '';
+
+        const padX = Math.max(24, Math.round((cx2 - cx1) * 0.06));
+        const padY = 12;
+        const cw = (cx2 - cx1 + 1) + padX * 2;
+        const ch = (botY - topY + 1) + padY * 2;
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = cw;
+        outCanvas.height = ch;
+        const octx = outCanvas.getContext('2d');
+        octx.fillStyle = '#ffffff';
+        octx.fillRect(0, 0, cw, ch);
+        octx.imageSmoothingEnabled = false;
+        octx.drawImage(srcCanvas, cx1, topY, cx2 - cx1 + 1, botY - topY + 1, padX, padY, cx2 - cx1 + 1, botY - topY + 1);
+
+        // 純黑白銳化處理，確保原圖線條邊緣極度清晰、掃描槍秒讀
+        const oData = octx.getImageData(0, 0, cw, ch);
+        const od = oData.data;
+        for (let i = 0; i < od.length; i += 4) {
+          const lum = 0.299 * od[i] + 0.587 * od[i + 1] + 0.114 * od[i + 2];
+          const v = lum < th ? 0 : 255;
+          od[i] = v; od[i + 1] = v; od[i + 2] = v; od[i + 3] = 255;
+        }
+        octx.putImageData(oData, 0, 0);
+        return outCanvas.toDataURL('image/png');
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function scanPixelsFor1DBarcodes(drawable, rawCandidates) {
+      const targetW = Math.min(1200, Math.max(800, drawable.width));
+      const scale = targetW / Math.max(drawable.width, 1);
+      const dw = Math.round(drawable.width * scale);
+      const dh = Math.round(drawable.height * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = dw;
+      canvas.height = dh;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, dw, dh);
+      ctx.drawImage(drawable.source, 0, 0, dw, dh);
+      const imgData = ctx.getImageData(0, 0, dw, dh).data;
+
+      const thresholds = [135, 160, 185];
+      const stepY = Math.max(3, Math.floor(dh / 140));
+      const croppedCache = {};
+
+      for (let y = 10; y < dh - 10; y += stepY) {
+        const rowOffset = y * dw * 4;
+        for (const th of thresholds) {
+          const runs = [];
+          let cur = (0.299 * imgData[rowOffset] + 0.587 * imgData[rowOffset + 1] + 0.114 * imgData[rowOffset + 2]) < th ? 1 : 0;
+          let cnt = 1;
+          let startX = 0;
+          for (let x = 1; x < dw; x++) {
+            const p = rowOffset + x * 4;
+            const b = (0.299 * imgData[p] + 0.587 * imgData[p + 1] + 0.114 * imgData[p + 2]) < th ? 1 : 0;
+            if (b === cur) {
+              cnt++;
+            } else {
+              runs.push([cur, cnt, startX, x - 1]);
+              cur = b;
+              cnt = 1;
+              startX = x;
+            }
+          }
+          runs.push([cur, cnt, startX, dw - 1]);
+
+          // 找出被左右大片留白（>= 12px）包圍的連續條碼區段（排除 QR Code 周圍複雜區塊）
+          for (let i = 0; i < runs.length; i++) {
+            if (runs[i][0] === 0 && runs[i][1] >= 12) {
+              let endIdx = i + 1;
+              while (endIdx < runs.length && !(runs[endIdx][0] === 0 && runs[endIdx][1] >= 12)) {
+                endIdx++;
+              }
+              if (endIdx < runs.length && (endIdx - (i + 1)) >= 19) {
+                const seg = runs.slice(i + 1, endIdx);
+                if (seg[0][0] === 1 && seg[seg.length - 1][0] === 1) {
+                  const widths = seg.map(s => s[1]);
+                  const segX1 = seg[0][2];
+                  const segX2 = seg[seg.length - 1][3];
+                  const val128 = decodeCode128Runs(widths);
+                  if (val128) {
+                    if (!croppedCache[val128]) {
+                      croppedCache[val128] = crop1DBarcodeFromCanvas(canvas, segX1, segX2, y, th);
+                    }
+                    rawCandidates.push({
+                      value: val128,
+                      format: 'CODE128',
+                      qrImage: croppedCache[val128] || '',
+                      y: y / scale,
+                      bottomY: (y + 30) / scale,
+                      h: 40,
+                      source: 'builtin-128'
+                    });
+                    break;
+                  }
+                  const val39 = decodeCode39Runs(widths);
+                  if (val39) {
+                    if (!croppedCache[val39]) {
+                      croppedCache[val39] = crop1DBarcodeFromCanvas(canvas, segX1, segX2, y, th);
+                    }
+                    rawCandidates.push({
+                      value: val39,
+                      format: 'CODE39',
+                      qrImage: croppedCache[val39] || '',
+                      y: y / scale,
+                      bottomY: (y + 30) / scale,
+                      h: 40,
+                      source: 'builtin-39'
+                    });
+                    break;
+                  }
+                }
+              }
+              i = endIdx - 1;
+            }
+          }
+        }
+      }
+    }
+
+    async function detectBarcodesSmart(drawable) {
+      const rawCandidates = [];
+
+      // 第零階段：內建抗鋸齒補償像素級一維條碼掃描（直接解碼 CODE 128 與 CODE 39）
+      try {
+        scanPixelsFor1DBarcodes(drawable, rawCandidates);
+      } catch (e) {}
+
+      // 第一階段：全圖掃描（同時抓取 QR Code 與其精確座標）
+      const fullConfigs = [
+        { targetW: Math.min(1200, Math.max(850, drawable.width)), mode: 'normal' },
+        { targetW: 1100, mode: 'threshold' }
+      ];
+      for (const cfg of fullConfigs) {
+        const { canvas, ctx, scale, pad } = buildPaddedCanvas(drawable, 0, 0, drawable.width, drawable.height, cfg.targetW, cfg.mode, 72, 36);
+        await scanSingleCanvas(canvas, ctx, 0, scale, pad, rawCandidates, 'both');
+      }
+
+      const afterFull = deduplicateAndFilter(rawCandidates, drawable.height);
+      const qrCandidate = afterFull.find(c => c.format === 'QR');
+      const has1D = afterFull.some(c => c.format !== 'QR');
+
+      if (qrCandidate && has1D) {
+        return afterFull;
+      }
+
+      // 第二階段：若已定位到 QR Code，直接鎖定「QR Code 正下方到圖片底部」的專屬區域，排除上方 QR 干擾並補足左右純白靜音區
+      if (qrCandidate && qrCandidate.bottomY) {
+        const belowStart = Math.min(drawable.height - 30, Math.floor(qrCandidate.bottomY + Math.max(8, drawable.height * 0.015)));
+        const belowHeight = drawable.height - belowStart;
+        if (belowHeight > 30) {
+          const subBands = [
+            { yOff: 0.00, hRatio: 0.72 },
+            { yOff: 0.08, hRatio: 0.65 },
+            { yOff: 0.00, hRatio: 0.90 }
+          ];
+          for (const b of subBands) {
+            const sy = belowStart + Math.floor(belowHeight * b.yOff);
+            const sh = Math.max(28, Math.floor(belowHeight * b.hRatio));
+            if (sy + sh > drawable.height) continue;
+            for (const tw of [900, 1180]) {
+              for (const mode of ['normal', 'threshold']) {
+                const { canvas, ctx, scale, pad } = buildPaddedCanvas(drawable, 0, sy, drawable.width, sh, tw, mode, 96, 40);
+                await scanSingleCanvas(canvas, ctx, sy, scale, pad, rawCandidates, '1d');
+                const checkNow = deduplicateAndFilter(rawCandidates, drawable.height);
+                if (checkNow.some(c => c.format === 'QR') && checkNow.some(c => c.format !== 'QR')) {
+                  return checkNow;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 第三階段：通用滑動水平窄帶掃描（適用未偵測到 QR 或雙一維條碼票券）
+      const stripPositions = [0.50, 0.58, 0.66, 0.74, 0.42, 0.30, 0.12];
+      for (const yPos of stripPositions) {
+        const sy = Math.floor(drawable.height * yPos);
+        const sh = Math.max(36, Math.min(drawable.height - sy, Math.floor(drawable.height * 0.22)));
+        if (sh < 28) continue;
+
+        for (const mode of ['normal', 'threshold']) {
+          const { canvas, ctx, scale, pad } = buildPaddedCanvas(drawable, 0, sy, drawable.width, sh, 1050, mode, 96, 40);
+          await scanSingleCanvas(canvas, ctx, sy, scale, pad, rawCandidates, '1d');
+
+          const checkNow = deduplicateAndFilter(rawCandidates, drawable.height);
+          if (checkNow.some(c => c.format === 'QR') && checkNow.some(c => c.format !== 'QR')) {
+            return checkNow;
+          }
+        }
+      }
+
+      // 第四階段：嘗試旋轉 90 度掃描（支援直立式條碼）
+      const syBottom = Math.floor(drawable.height * 0.35);
+      const shBottom = Math.max(40, drawable.height - syBottom);
+      const { canvas: bCanvas } = buildPaddedCanvas(drawable, 0, syBottom, drawable.width, shBottom, 1100, 'threshold', 72, 36);
+      const { canvas: rotCanvas, ctx: rotCtx } = rotateCanvas90(bCanvas);
+      await scanSingleCanvas(rotCanvas, rotCtx, syBottom, 1, 36, rawCandidates, '1d');
+
+      return deduplicateAndFilter(rawCandidates, drawable.height);
+    }
+
+    function deduplicateAndFilter(candidates, imgHeight) {
+      if (!candidates.length) return [];
+      const sortedByLen = [...candidates].sort((a, b) => b.value.length - a.value.length);
+      const filtered = [];
+
+      for (const cand of sortedByLen) {
+        if (!cand.value) continue;
+        const existingSame = filtered.find(f => f.value === cand.value && (f.format === 'QR') === (cand.format === 'QR'));
+        if (existingSame) {
+          if (!existingSame.qrImage && cand.qrImage) existingSame.qrImage = cand.qrImage;
+          if (cand.bottomY && (!existingSame.bottomY || cand.bottomY > existingSame.bottomY)) {
+            existingSame.bottomY = cand.bottomY;
+          }
+          continue;
+        }
+        if (cand.format !== 'QR' && filtered.some(f => f.format !== 'QR' && f.value.includes(cand.value))) {
+          continue;
+        }
+        const yThreshold = Math.max(24, imgHeight * 0.06);
+        if (cand.format !== 'QR' && filtered.some(f => f.format !== 'QR' && Math.abs(f.y - cand.y) < yThreshold)) {
+          continue;
+        }
+        filtered.push(cand);
+      }
+
+      // 依圖片由上到下的位置排序（若 Y 座標接近，QR Code 排第一段、條碼排第二段）
+      return filtered.sort((a, b) => {
+        if (Math.abs(a.y - b.y) > 15) return a.y - b.y;
+        if (a.format === 'QR' && b.format !== 'QR') return -1;
+        if (a.format !== 'QR' && b.format === 'QR') return 1;
+        return 0;
+      });
+    }
+
+    async function toggleCameraScanner() {
+      const box = document.getElementById('cameraBox');
+      if (!box.classList.contains('hidden')) {
+        stopCameraScanner();
+        return;
+      }
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        const video = document.getElementById('cameraVideo');
+        video.srcObject = cameraStream;
+        await video.play();
+        box.classList.remove('hidden');
+
+        if ('BarcodeDetector' in window) {
+          const detector = new BarcodeDetector();
+          cameraTimer = setInterval(async () => {
+            try {
+              const codes = await detector.detect(video);
+              if (codes.length > 0) {
+                const first = codes[0];
+                document.getElementById('inputCode1').value = first.rawValue;
+                document.getElementById('inputFormat1').value = mapFormat(first.format);
+                if (codes.length > 1) {
+                  showSecondBarcode();
+                  document.getElementById('inputCode2').value = codes[1].rawValue;
+                  document.getElementById('inputFormat2').value = mapFormat(codes[1].format);
+                }
+                updateFormPreview();
+                showScanBanner('鏡頭已成功掃描條碼！', 'success');
+                stopCameraScanner();
+              }
+            } catch (e) {}
+          }, 400);
+        }
+      } catch (e) {
+        showScanBanner('無法開啟相機，請改用「上傳截圖自動辨識」。', 'warn');
+      }
+    }
+
+    function stopCameraScanner() {
+      if (cameraTimer) clearInterval(cameraTimer);
+      cameraTimer = null;
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(t => t.stop());
+        cameraStream = null;
+      }
+      document.getElementById('cameraBox').classList.add('hidden');
+    }
+
+    function exportBackup() {
+      const normalizedItems = items.map(it => ({
+        ...it,
+        amount: it.amount !== undefined && it.amount !== null ? String(it.amount).trim() : '',
+        expiryDate: it.expiryDate !== undefined && it.expiryDate !== null ? String(it.expiryDate).trim() : ''
+      }));
+      const payload = { version: 6, categories, items: normalizedItems, exportedAt: new Date().toISOString() };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `barcode_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function normalizeImportedItem(raw, idx) {
+      let amount = '';
+      if (raw.amount !== undefined && raw.amount !== null && String(raw.amount).trim() !== '') {
+        amount = String(raw.amount).trim();
+      } else if (raw.price !== undefined && raw.price !== null) {
+        amount = String(raw.price).trim();
+      } else {
+        const combined = `${raw.title || ''} ${raw.note || ''}`;
+        const m = combined.match(/\$\s*(\d+(?:\.\d+)?)/);
+        if (m) amount = m[1];
+      }
+
+      let expiryDate = '';
+      const rawExp = raw.expiryDate || raw.expiry || raw.expireDate || raw.validUntil || '';
+      if (rawExp && String(rawExp).trim()) {
+        expiryDate = String(rawExp).trim().replace(/[./]/g, '-');
+      } else {
+        const mDate = String(raw.note || '').match(/(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/);
+        if (mDate) {
+          expiryDate = `${mDate[1]}-${mDate[2].padStart(2, '0')}-${mDate[3].padStart(2, '0')}`;
+        }
+      }
+
+      return {
+        id: raw.id || `bc-imp-${Date.now()}-${idx}`,
+        category: raw.category || DEFAULT_CATS[0],
+        title: raw.title || '未命名條碼',
+        amount,
+        expiryDate,
+        code: raw.code || '',
+        format: raw.format || 'CODE128',
+        qrImage: raw.qrImage || '',
+        code2: raw.code2 || '',
+        format2: raw.format2 || 'CODE128',
+        qrImage2: raw.qrImage2 || '',
+        note: raw.note || '',
+        pinned: Boolean(raw.pinned),
+        deleted: Boolean(raw.deleted),
+        deletedAt: raw.deletedAt || ''
+      };
+    }
+
+    function importBackup(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (Array.isArray(data.items)) {
+            items = data.items.map((it, idx) => normalizeImportedItem(it, idx));
+            if (Array.isArray(data.categories) && data.categories.length) {
+              categories = data.categories;
+            }
+            items.forEach(it => {
+              if (it.category && !categories.includes(it.category)) categories.push(it.category);
+            });
+            currentCategory = categories[0] || DEFAULT_CATS[0];
+            saveAll();
+            renderCategories();
+            renderCards();
+            showConfirmDialog('還原成功', `已成功還原 ${items.length} 筆條碼（含面額、有效期限與原圖 QR）！`, [
+              { label: '確定', className: 'px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold' }
+            ]);
+          }
+        } catch (err) {
+          showConfirmDialog('還原失敗', '備份檔案格式不正確，請確認選取的是 .json 備份檔。', [
+            { label: '關閉', className: 'px-4 py-2 rounded-xl bg-slate-800 text-white text-sm font-semibold' }
+          ]);
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    renderCategories();
+    renderCards();
+    initSupabase();
+  </script>
+</body>
+</html>
