@@ -68,7 +68,6 @@ jobs:
           for row in (rows or []):
               user_id = row.get("user_id")
               items = row.get("items") or []
-              # 利用 categories 裡的隱藏狀態鍵或獨立紀錄追蹤已通知過的項目，不影響網頁顯示
               raw_cats = row.get("categories") or []
               clean_cats = [c for c in raw_cats if not (isinstance(c, str) and c.startswith("__alert_meta__:"))]
               meta_entry = next((c for c in raw_cats if isinstance(c, str) and c.startswith("__alert_meta__:")), None)
@@ -83,6 +82,10 @@ jobs:
               row_changed = False
 
               for item in items:
+                  # 已丟入垃圾桶的條碼直接跳過，不列入提醒
+                  if item.get("deleted"):
+                      continue
+
                   exp_str = (item.get("expiryDate") or "").strip()
                   if not exp_str:
                       continue
@@ -103,13 +106,11 @@ jobs:
                   trigger_reason = ""
 
                   if prev_record is None:
-                      # 28 天內新加入（或首次進入 28 天範圍內）尚未通知過
                       trigger_reason = "🆕 新加入 / 首次進入28天內"
                       has_new_trigger = True
                       notified_map[item_key] = {"last_days": days_left, "date": today_str}
                       row_changed = True
                   elif days_left in MILESTONES and prev_record.get("last_days") != days_left:
-                      # 抵達指定提醒天數里程碑 (28/21/14/7/5/3/1/0)
                       trigger_reason = "🔔 到期里程碑提醒"
                       has_new_trigger = True
                       notified_map[item_key] = {"last_days": days_left, "date": today_str}
@@ -127,21 +128,18 @@ jobs:
                       "code": item.get("code") or ""
                   })
 
-              # 清理已刪除或已過期的舊紀錄
+              # 清理已丟入垃圾桶、已刪除或已過期的舊通知紀錄
               pruned_map = {k: v for k, v in notified_map.items() if k in active_keys}
               if len(pruned_map) != len(notified_map):
                   row_changed = True
 
-              # 僅在非手動測試（或實際寫入新通知紀錄）時更新狀態，確保不干擾後續排程
               if row_changed and user_id and not is_manual_test:
                   updated_cats = clean_cats + ([f"__alert_meta__:{json.dumps(pruned_map, separators=(',', ':'))}"] if pruned_map else [])
                   sb_request("PATCH", f"/rest/v1/barcode_vault?user_id=eq.{user_id}", {"categories": updated_cats})
 
-          # 依尚餘天數由少到多排序（最緊急的排最前面）
           within_28_items.sort(key=lambda x: (x["days_left"], x["category"], x["title"]))
-          print(f"Total items within 28 days: {len(within_28_items)} | New milestone/new-item trigger: {has_new_trigger}")
+          print(f"Total active items within 28 days: {len(within_28_items)} | New milestone/new-item trigger: {has_new_trigger}")
 
-          # 3. 判斷是否寄信：手動測試必定寄信；每日排程則在有「28天內新增」或「里程碑天數」時寄信
           should_send = is_manual_test or (has_new_trigger and len(within_28_items) > 0)
 
           if should_send:
