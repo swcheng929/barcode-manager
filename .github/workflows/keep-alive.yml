@@ -53,8 +53,8 @@ jobs:
                   print(f"HTTP {e.code} on {method} {path}: {err_body}")
                   raise
 
-          # 1. 讀取所有資料列（同時達成 Supabase 自動保活）
-          status, rows = sb_request("GET", "/rest/v1/barcode_vault?select=*")
+          # 讀取管理者唯一主庫 barcode_vault（依 updated_at 取得最新主庫列）
+          status, rows = sb_request("GET", "/rest/v1/barcode_vault?select=*&order=updated_at.desc&limit=1")
           print("Supabase HTTP Status:", status)
 
           tz_tw = timezone(timedelta(hours=8))
@@ -66,151 +66,9 @@ jobs:
           has_new_trigger = False
 
           for row in (rows or []):
-              user_id = row.get("user_id")
+              uid = row.get("user_id")
               items = row.get("items") or []
               raw_cats = row.get("categories") or []
+
               clean_cats = [c for c in raw_cats if not (isinstance(c, str) and c.startswith("__alert_meta__:"))]
-              meta_entry = next((c for c in raw_cats if isinstance(c, str) and c.startswith("__alert_meta__:")), None)
-              notified_map = {}
-              if meta_entry:
-                  try:
-                      notified_map = json.loads(meta_entry.split(":", 1)[1])
-                  except Exception:
-                      notified_map = {}
-
-              active_keys = set()
-              row_changed = False
-
-              for item in items:
-                  # 已丟入垃圾桶的條碼直接跳過，不列入提醒
-                  if item.get("deleted"):
-                      continue
-
-                  exp_str = (item.get("expiryDate") or "").strip()
-                  if not exp_str:
-                      continue
-                  try:
-                      exp_date = datetime.strptime(exp_str[:10], "%Y-%m-%d").date()
-                  except ValueError:
-                      continue
-
-                  days_left = (exp_date - today).days
-                  if days_left < 0 or days_left > 28:
-                      continue
-
-                  item_id = str(item.get("id") or f"{item.get('title','')}_{exp_str}")
-                  item_key = f"{item_id}|{exp_str[:10]}"
-                  active_keys.add(item_key)
-
-                  prev_record = notified_map.get(item_key)
-                  trigger_reason = ""
-
-                  if prev_record is None:
-                      trigger_reason = "🆕 新加入 / 首次進入28天內"
-                      has_new_trigger = True
-                      notified_map[item_key] = {"last_days": days_left, "date": today_str}
-                      row_changed = True
-                  elif days_left in MILESTONES and prev_record.get("last_days") != days_left:
-                      trigger_reason = "🔔 到期里程碑提醒"
-                      has_new_trigger = True
-                      notified_map[item_key] = {"last_days": days_left, "date": today_str}
-                      row_changed = True
-                  else:
-                      trigger_reason = "📋 28天內待用清單"
-
-                  within_28_items.append({
-                      "days_left": days_left,
-                      "reason": trigger_reason,
-                      "category": item.get("category") or "未分類",
-                      "title": item.get("title") or "未命名條碼",
-                      "amount": item.get("amount") or "-",
-                      "expiry": exp_str[:10].replace("-", "/"),
-                      "code": item.get("code") or ""
-                  })
-
-              # 清理已丟入垃圾桶、已刪除或已過期的舊通知紀錄
-              pruned_map = {k: v for k, v in notified_map.items() if k in active_keys}
-              if len(pruned_map) != len(notified_map):
-                  row_changed = True
-
-              if row_changed and user_id and not is_manual_test:
-                  updated_cats = clean_cats + ([f"__alert_meta__:{json.dumps(pruned_map, separators=(',', ':'))}"] if pruned_map else [])
-                  sb_request("PATCH", f"/rest/v1/barcode_vault?user_id=eq.{user_id}", {"categories": updated_cats})
-
-          within_28_items.sort(key=lambda x: (x["days_left"], x["category"], x["title"]))
-          print(f"Total active items within 28 days: {len(within_28_items)} | New milestone/new-item trigger: {has_new_trigger}")
-
-          should_send = is_manual_test or (has_new_trigger and len(within_28_items) > 0)
-
-          if should_send:
-              rows_html = []
-              for idx, it in enumerate(within_28_items, 1):
-                  d = it["days_left"]
-                  if d == 0:
-                      day_badge = '<span style="background:#dc2626;color:#fff;padding:3px 8px;border-radius:6px;font-weight:bold;">今天到期 (0天)</span>'
-                  elif d <= 3:
-                      day_badge = f'<span style="background:#ea580c;color:#fff;padding:3px 8px;border-radius:6px;font-weight:bold;">尚餘 {d} 天</span>'
-                  elif d <= 7:
-                      day_badge = f'<span style="background:#d97706;color:#fff;padding:3px 8px;border-radius:6px;font-weight:bold;">尚餘 {d} 天</span>'
-                  else:
-                      day_badge = f'<span style="background:#0284c7;color:#fff;padding:3px 8px;border-radius:6px;font-weight:bold;">尚餘 {d} 天</span>'
-
-                  bg = "#ffffff" if idx % 2 == 1 else "#f8fafc"
-                  rows_html.append(f"""
-                  <tr style="background:{bg};border-bottom:1px solid #e2e8f0;">
-                    <td style="padding:10px 8px;font-size:12px;color:#475569;">{html.escape(it['reason'])}</td>
-                    <td style="padding:10px 8px;font-size:13px;color:#334155;">{html.escape(it['category'])}</td>
-                    <td style="padding:10px 8px;font-size:14px;font-weight:bold;color:#0f172a;">{html.escape(it['title'])}</td>
-                    <td style="padding:10px 8px;font-size:13px;font-weight:bold;color:#059669;">{html.escape(str(it['amount']))}</td>
-                    <td style="padding:10px 8px;font-size:13px;font-family:monospace;color:#334155;">{html.escape(it['expiry'])}</td>
-                    <td style="padding:10px 8px;font-size:13px;text-align:center;">{day_badge}</td>
-                    <td style="padding:10px 8px;font-size:12px;font-family:monospace;color:#475569;">{html.escape(it['code'])}</td>
-                  </tr>
-                  """)
-
-              if rows_html:
-                  table_section = f"""
-                  <table style="width:100%;border-collapse:collapse;margin-top:12px;border:1px solid #cbd5e1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
-                    <thead>
-                      <tr style="background:#1e293b;color:#ffffff;text-align:left;font-size:13px;">
-                        <th style="padding:10px 8px;">提醒狀態</th>
-                        <th style="padding:10px 8px;">目錄</th>
-                        <th style="padding:10px 8px;">品名</th>
-                        <th style="padding:10px 8px;">面額</th>
-                        <th style="padding:10px 8px;">有效期限</th>
-                        <th style="padding:10px 8px;text-align:center;">距離到期</th>
-                        <th style="padding:10px 8px;">條碼號碼</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {''.join(rows_html)}
-                    </tbody>
-                  </table>
-                  """
-              else:
-                  table_section = '<p style="padding:16px;background:#f1f5f9;border-radius:8px;color:#475569;">目前沒有任何在 28 天內到期的票券。</p>'
-
-              mode_tag = "【手動測試報告】" if is_manual_test else "【到期提醒】"
-              html_body = f"""
-              <div style="max-width:720px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans TC',sans-serif;color:#1e293b;">
-                <h2 style="color:#0f172a;margin-bottom:6px;">{mode_tag} 條碼管家 28 天內到期票券總覽</h2>
-                <p style="font-size:13px;color:#64748b;margin-top:0;">檢查日期：{today_str}（台灣時間）｜28 天內到期票券共 <strong>{len(within_28_items)}</strong> 張</p>
-                {table_section}
-                <p style="margin-top:18px;font-size:13px;">
-                  👉 <a href="https://swcheng929.github.io/barcode-manager/" style="color:#2563eb;font-weight:bold;text-decoration:none;">點此開啟條碼管家網頁版</a>
-                </p>
-              </div>
-              """
-
-              msg = MIMEText(html_body, "html", "utf-8")
-              msg["Subject"] = f"{mode_tag}條碼管家：共有 {len(within_28_items)} 張票券於 28 天內到期"
-              msg["From"] = gmail_user
-              msg["To"] = gmail_user
-
-              with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
-                  server.login(gmail_user, gmail_pass)
-                  server.send_message(msg)
-              print("HTML table email sent successfully to", gmail_user)
-          else:
-              print("No new 28-day items or milestone days today. No email sent.")
-          EOF
+              meta_entry =
