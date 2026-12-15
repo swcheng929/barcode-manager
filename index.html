@@ -1885,20 +1885,21 @@
       const container = document.getElementById('fsBarcodesContainer');
 
       if (isRotated && !hasTwo) {
-        // 旋轉90度黃金比例顯示：長度約 325~355px、條碼厚度約 98~112px，上下留白充足且線條寬厚好刷
-        const rawAvailH = Math.max(280, window.innerHeight - 245);
-        const rotLength = Math.max(315, Math.min(355, Math.round(rawAvailH * 0.66)));
-        const availW = Math.max(260, window.innerWidth - 32);
+        // 旋轉90度加寬加厚顯示：垂直長度約 340~375px（上下保留留白），水平寬度加粗至螢幕寬度的 ~58%（約 195~230px），掃描槍極好對準
+        const rawAvailH = Math.max(300, window.innerHeight - 245);
+        const rotLength = Math.max(335, Math.min(375, Math.round(rawAvailH * 0.70)));
+        const availW = Math.max(280, window.innerWidth - 32);
+        const rotThickness = Math.max(185, Math.min(235, Math.round(availW * 0.58)));
         container.innerHTML = `
           <div class="w-full flex-1 flex flex-col items-center justify-between px-3 py-2.5 rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div class="w-full flex items-center justify-between shrink-0 mb-1">
-              <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">旋轉90°顯示（${String(item.code || '').trim().length}碼）</span>
+              <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">旋轉90°放大（${String(item.code || '').trim().length}碼）</span>
               <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '條碼')" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
                 複製條碼號碼
               </button>
             </div>
-            <div class="fs-rotated-wrap flex-1 py-4" style="min-height:${rotLength + 56}px;">
+            <div class="fs-rotated-wrap flex-1 py-3" style="min-height:${rotLength + 44}px;">
               <div class="fs-rotated-inner">
                 <svg id="fs-svg1" class="barcode-svg"></svg>
                 <div id="fs-qr1" class="hidden qr-box"></div>
@@ -1906,22 +1907,24 @@
             </div>
           </div>
         `;
-        const rotBarHeight = Math.min(115, Math.max(96, Math.floor(availW * 0.30)));
-        const rotBarWidth = 1.95;
+        const rotBarHeight = Math.max(150, rotThickness - 24);
+        const rotBarWidth = 2.0;
         drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), rotBarHeight, rotBarWidth, item.qrImage || '');
 
-        // 設定為黃金中庸尺寸（長 ~335px、厚 ~105px），上下兩端各留約 50px 純白靜音區
+        // 獨立控制旋轉後的垂直長度（rotLength）與水平寬度（rotThickness），讓條碼線條又寬又清晰
         const rotImg = document.querySelector('#fs-qr1 img');
         if (rotImg) {
-          rotImg.style.maxHeight = rotBarHeight + 'px';
+          rotImg.style.maxHeight = 'none';
+          rotImg.style.maxWidth = 'none';
           rotImg.style.width = rotLength + 'px';
-          rotImg.style.maxWidth = rotLength + 'px';
-          rotImg.style.objectFit = 'contain';
+          rotImg.style.height = rotBarHeight + 'px';
+          rotImg.style.objectFit = 'fill';
         }
         const rotSvg = document.getElementById('fs-svg1');
         if (rotSvg && !rotSvg.classList.contains('hidden')) {
+          rotSvg.setAttribute('preserveAspectRatio', 'none');
           rotSvg.style.width = rotLength + 'px';
-          rotSvg.style.height = 'auto';
+          rotSvg.style.height = rotThickness + 'px';
         }
       } else {
         // 正常方向：移除 max-w-md 限制並縮小左右邊距，讓條碼直接撐滿整個手機螢幕寬度
