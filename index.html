@@ -1886,19 +1886,20 @@
       const container = document.getElementById('fsBarcodesContainer');
 
       if (isRotated && !hasTwo) {
-        // 16碼以上自動（或手動）旋轉90度撐滿手機垂直高度，讓長條碼線條大幅拉寬、秒刷不卡關
-        const availH = Math.max(300, Math.min(540, window.innerHeight - 235));
+        // 16碼以上旋轉90度顯示，前後（上下兩端）保留舒適的純白留白空間，避免貼邊不好對準掃描槍
+        const rawAvailH = Math.max(260, window.innerHeight - 250);
+        const rotLength = Math.max(220, Math.min(360, Math.round(rawAvailH * 0.72)));
         const availW = Math.max(240, window.innerWidth - 36);
         container.innerHTML = `
-          <div class="w-full flex-1 flex flex-col items-center justify-between px-2 py-2 rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div class="w-full flex-1 flex flex-col items-center justify-between px-3 py-2.5 rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div class="w-full flex items-center justify-between shrink-0 mb-1">
-              <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">已自動旋轉90°放大（${String(item.code || '').trim().length}碼）</span>
+              <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">旋轉90°顯示（${String(item.code || '').trim().length}碼）</span>
               <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '條碼')" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
                 複製條碼號碼
               </button>
             </div>
-            <div class="fs-rotated-wrap flex-1" style="min-height:${availH}px;">
+            <div class="fs-rotated-wrap flex-1 py-4" style="min-height:${rotLength + 48}px;">
               <div class="fs-rotated-inner">
                 <svg id="fs-svg1" class="barcode-svg"></svg>
                 <div id="fs-qr1" class="hidden qr-box"></div>
@@ -1906,21 +1907,22 @@
             </div>
           </div>
         `;
-        const rotBarHeight = Math.min(135, Math.max(95, Math.floor(availW * 0.36)));
-        const rotBarWidth = Math.max(2.1, Math.min(3.0, availH / 165));
+        const rotBarHeight = Math.min(115, Math.max(82, Math.floor(availW * 0.30)));
+        const rotBarWidth = Math.max(1.9, Math.min(2.4, rotLength / 155));
         drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), rotBarHeight, rotBarWidth, item.qrImage || '');
 
-        // 若為原圖裁切一維條碼，設定寬度撐滿可用垂直長度
+        // 保留條碼兩端純白靜音區，不強制貼滿邊界
         const rotImg = document.querySelector('#fs-qr1 img');
         if (rotImg) {
           rotImg.style.maxHeight = rotBarHeight + 'px';
-          rotImg.style.width = availH + 'px';
-          rotImg.style.maxWidth = availH + 'px';
+          rotImg.style.width = rotLength + 'px';
+          rotImg.style.maxWidth = rotLength + 'px';
           rotImg.style.objectFit = 'contain';
         }
         const rotSvg = document.getElementById('fs-svg1');
         if (rotSvg && !rotSvg.classList.contains('hidden')) {
-          rotSvg.style.width = availH + 'px';
+          rotSvg.style.width = rotLength + 'px';
+          rotSvg.style.maxWidth = '82vw';
           rotSvg.style.height = 'auto';
         }
       } else {
