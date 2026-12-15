@@ -1331,6 +1331,58 @@
         });
     }
 
+    const __trimmedImageCache = {};
+    function trimDataUrlTopBottom(dataUrl, callback) {
+      if (!dataUrl || !dataUrl.startsWith('data:image')) { callback(dataUrl); return; }
+      if (__trimmedImageCache[dataUrl]) { callback(__trimmedImageCache[dataUrl]); return; }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if (!w || !h) { callback(dataUrl); return; }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0);
+          const data = ctx.getImageData(0, 0, w, h).data;
+          let top = 0, bottom = h - 1;
+          const isRowWhite = (y) => {
+            const off = y * w * 4;
+            for (let x = 0; x < w; x++) {
+              const p = off + x * 4;
+              if (data[p + 3] > 20 && (data[p] < 235 || data[p + 1] < 235 || data[p + 2] < 235)) return false;
+            }
+            return true;
+          };
+          while (top < bottom && isRowWhite(top)) top++;
+          while (bottom > top && isRowWhite(bottom)) bottom--;
+          const pad = 4;
+          const outTop = Math.max(0, top - pad);
+          const outBot = Math.min(h - 1, bottom + pad);
+          const outH = outBot - outTop + 1;
+          if (outH >= h - 6) {
+            __trimmedImageCache[dataUrl] = dataUrl;
+            callback(dataUrl);
+            return;
+          }
+          const outC = document.createElement('canvas');
+          outC.width = w; outC.height = outH;
+          const octx = outC.getContext('2d');
+          octx.fillStyle = '#ffffff';
+          octx.fillRect(0, 0, w, outH);
+          octx.drawImage(c, 0, outTop, w, outH, 0, 0, w, outH);
+          const trimmedUrl = outC.toDataURL('image/png');
+          __trimmedImageCache[dataUrl] = trimmedUrl;
+          callback(trimmedUrl);
+        } catch (e) {
+          callback(dataUrl);
+        }
+      };
+      img.onerror = () => callback(dataUrl);
+      img.src = dataUrl;
+    }
+
     function drawBarcodeToElements(code, format, svgEl, qrContainerEl, height = 56, width = 2, qrImageDataUrl = '') {
       if (!code && !qrImageDataUrl) return;
       if (format === 'QR') {
@@ -1348,6 +1400,7 @@
             img.style.height = qrSize + 'px';
             img.style.objectFit = 'contain';
             img.style.imageRendering = 'pixelated';
+            trimDataUrlTopBottom(qrImageDataUrl, (cleanUrl) => { if (img.src !== cleanUrl) img.src = cleanUrl; });
             qrContainerEl.appendChild(img);
             if (code) {
               const textTag = document.createElement('div');
@@ -1389,6 +1442,7 @@
           qrContainerEl.innerHTML = '';
           const img = document.createElement('img');
           img.src = qrImageDataUrl;
+          trimDataUrlTopBottom(qrImageDataUrl, (cleanUrl) => { if (img.src !== cleanUrl) img.src = cleanUrl; });
           img.alt = code || 'Barcode';
           img.style.maxHeight = Math.max(62, Math.round(height * 1.15)) + 'px';
           img.style.maxWidth = '100%';
@@ -2703,21 +2757,19 @@
                 const maxX = Math.max(...xs);
                 const minY = Math.min(...ys);
                 const maxY = Math.max(...ys);
-                const boxSize = Math.max(maxX - minX, maxY - minY);
-                const margin = Math.max(10, Math.round(boxSize * 0.08));
-                const cx = Math.max(0, Math.floor(minX - margin));
-                const cy = Math.max(0, Math.floor(minY - margin));
-                const cw = Math.min(canvas.width - cx, Math.ceil(boxSize + margin * 2));
-                const ch = Math.min(canvas.height - cy, Math.ceil(boxSize + margin * 2));
+                const cx = Math.max(0, Math.floor(minX - 2));
+                const cy = Math.max(0, Math.floor(minY - 2));
+                const cw = Math.min(canvas.width - cx, Math.ceil((maxX - minX) + 4));
+                const ch = Math.min(canvas.height - cy, Math.ceil((maxY - minY) + 4));
                 if (cw > 20 && ch > 20) {
                   const cropCanvas = document.createElement('canvas');
-                  cropCanvas.width = 260;
-                  cropCanvas.height = 260;
+                  cropCanvas.width = 240;
+                  cropCanvas.height = 240;
                   const cctx = cropCanvas.getContext('2d');
                   cctx.fillStyle = '#ffffff';
-                  cctx.fillRect(0, 0, 260, 260);
+                  cctx.fillRect(0, 0, 240, 240);
                   cctx.imageSmoothingEnabled = false;
-                  cctx.drawImage(canvas, cx, cy, cw, ch, 12, 12, 236, 236);
+                  cctx.drawImage(canvas, cx, cy, cw, ch, 4, 4, 232, 232);
                   croppedQrUrl = cropCanvas.toDataURL('image/png');
                 }
               } catch (cropErr) {}
@@ -2960,17 +3012,35 @@
         const cx2 = Math.min(w - 1, Math.ceil(x2));
         if (cx2 - cx1 < 40) return '';
 
+        const spanW = cx2 - cx1 + 1;
+        const refRow = new Uint8Array(spanW);
+        let refBlack = 0;
+        const hitOff = hitY * w * 4;
+        for (let i = 0; i < spanW; i++) {
+          const p = hitOff + (cx1 + i) * 4;
+          const b = (0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2]) < th ? 1 : 0;
+          refRow[i] = b;
+          if (b) refBlack++;
+        }
+        if (refBlack < spanW * 0.18) return '';
+
         const rowHasBars = (ry) => {
           if (ry < 0 || ry >= h) return false;
           let transitions = 0;
+          let blackCount = 0;
+          let matchRef = 0;
           let prev = 0;
           const off = ry * w * 4;
-          for (let x = cx1; x <= cx2; x++) {
-            const p = off + x * 4;
+          for (let i = 0; i < spanW; i++) {
+            const p = off + (cx1 + i) * 4;
             const b = (0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2]) < th ? 1 : 0;
             if (b !== prev) { transitions++; prev = b; }
+            if (b) {
+              blackCount++;
+              if (refRow[i]) matchRef++;
+            }
           }
-          return transitions >= 18;
+          return transitions >= 20 && blackCount >= spanW * 0.22 && (matchRef / Math.max(blackCount, 1)) >= 0.72;
         };
 
         let topY = hitY;
@@ -2979,8 +3049,8 @@
         while (botY < h - 2 && rowHasBars(botY + 1)) botY++;
         if (botY - topY < 16) return '';
 
-        const padX = Math.max(24, Math.round((cx2 - cx1) * 0.06));
-        const padY = 12;
+        const padX = Math.max(16, Math.round(spanW * 0.04));
+        const padY = 4;
         const cw = (cx2 - cx1 + 1) + padX * 2;
         const ch = (botY - topY + 1) + padY * 2;
 
