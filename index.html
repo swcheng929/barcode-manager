@@ -419,6 +419,24 @@
     </div>
   </div>
 
+  <!-- 自製條碼轉移目錄視窗 -->
+  <div id="moveItemModal" class="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-sm w-full p-5 shadow-2xl flex flex-col max-h-[85dvh] overflow-hidden space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
+        <div class="min-w-0 pr-2">
+          <h4 class="text-base font-bold text-white flex items-center gap-1.5">📁 轉移條碼至其他目錄</h4>
+          <p id="moveItemTitleLabel" class="text-xs text-sky-300 font-semibold truncate mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeMoveItemModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 shrink-0">✕</button>
+      </div>
+      <div class="text-xs text-slate-400 shrink-0">請點選要轉移過去的目標目錄：</div>
+      <div id="moveTargetCatList" class="overflow-y-auto space-y-2 pr-1 flex-1"></div>
+      <div class="flex justify-end pt-2 border-t border-slate-800 shrink-0">
+        <button type="button" onclick="closeMoveItemModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold">取消</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 管理者專用：成員權限與核銷審核視窗 -->
   <div id="adminPermModal" class="fixed inset-0 z-[10000] bg-black/85 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-xl w-full p-4 sm:p-5 shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden">
@@ -1533,6 +1551,9 @@
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
               <span>複製2</span>
             </button>` : ''}` : ''}
+            <button type="button" data-act="move" class="p-1.5 rounded-lg hover:bg-slate-800 text-sky-400 hover:text-sky-300" title="轉移至其他目錄">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 11l3 3m0 0l-3 3m3-3H9"/></svg>
+            </button>
             <button type="button" data-act="pin" class="p-1.5 rounded-lg hover:bg-slate-800 ${item.pinned ? 'text-amber-400' : 'text-slate-500'}" title="置頂">★</button>
             <button type="button" data-act="edit" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white" title="編輯">✎</button>
             <button type="button" data-act="del" class="p-1.5 rounded-lg hover:bg-slate-800 text-rose-400 hover:text-rose-300" title="丟入垃圾桶">🗑</button>
@@ -1624,6 +1645,8 @@
           if (copy1Btn) copy1Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code, hasTwo ? '第一段' : '條碼', item.category); });
           const copy2Btn = card.querySelector('[data-act="copy2"]');
           if (copy2Btn) copy2Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code2, '第二段', item.category); });
+          const moveBtn = card.querySelector('[data-act="move"]');
+          if (moveBtn) moveBtn.addEventListener('click', e => { e.stopPropagation(); openMoveItemModal(item.id); });
           card.querySelector('[data-act="pin"]').addEventListener('click', e => { e.stopPropagation(); togglePin(item.id); });
           card.querySelector('[data-act="edit"]').addEventListener('click', e => { e.stopPropagation(); openEditModal(item.id); });
           card.querySelector('[data-act="del"]').addEventListener('click', e => { e.stopPropagation(); deleteCard(item.id); });
@@ -1682,6 +1705,62 @@
       ta.select();
       try { document.execCommand('copy'); } catch (e) {}
       document.body.removeChild(ta);
+    }
+
+    let movingItemId = null;
+
+    function openMoveItemModal(id) {
+      const target = items.find(i => i.id === id);
+      if (!target) return;
+      movingItemId = id;
+      document.getElementById('moveItemTitleLabel').textContent = `「${target.title || '未命名條碼'}」（目前位於：${target.category || '未分類'}）`;
+      const listEl = document.getElementById('moveTargetCatList');
+      listEl.innerHTML = '';
+
+      const availableCats = categories.filter(c => c !== target.category);
+      if (availableCats.length === 0) {
+        listEl.innerHTML = '<div class="text-center py-8 text-xs text-slate-400 border border-dashed border-slate-800 rounded-2xl">目前沒有其他可轉移的目錄</div>';
+      } else {
+        availableCats.forEach(cat => {
+          const count = items.filter(i => !i.deleted && i.category === cat).length;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full px-4 py-3 rounded-2xl bg-slate-800/80 hover:bg-blue-600/30 border border-slate-700 hover:border-blue-400 text-left flex items-center justify-between gap-2 transition group';
+          btn.innerHTML = `
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-white group-hover:text-sky-200 truncate">📁 ${escapeHtml(cat)}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">目前共有 ${count} 張條碼</div>
+            </div>
+            <span class="shrink-0 px-2.5 py-1 rounded-lg bg-slate-700 group-hover:bg-blue-600 text-xs font-bold text-slate-200 group-hover:text-white transition">移至此處 →</span>
+          `;
+          btn.onclick = () => executeMoveItem(id, cat);
+          listEl.appendChild(btn);
+        });
+      }
+      document.getElementById('moveItemModal').classList.remove('hidden');
+    }
+
+    function closeMoveItemModal() {
+      movingItemId = null;
+      document.getElementById('moveItemModal').classList.add('hidden');
+    }
+
+    function executeMoveItem(id, targetCat) {
+      const target = items.find(i => i.id === id);
+      if (!target) return;
+      items = items.map(i => (i.id === id ? { ...i, category: targetCat } : i));
+      saveAll();
+      closeMoveItemModal();
+      renderCategories();
+      renderCards();
+
+      const toast = document.getElementById('copyToast');
+      if (toast) {
+        toast.textContent = `✓ 已將「${target.title || '條碼'}」轉移至「${targetCat}」`;
+        toast.classList.remove('hidden');
+        clearTimeout(window.__copyToastTimer);
+        window.__copyToastTimer = setTimeout(() => toast.classList.add('hidden'), 2000);
+      }
     }
 
     function togglePin(id) {
