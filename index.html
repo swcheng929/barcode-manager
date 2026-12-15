@@ -1886,9 +1886,9 @@
       const container = document.getElementById('fsBarcodesContainer');
 
       if (isRotated && !hasTwo) {
-        // 16碼以上旋轉90度顯示，前後（上下兩端）保留舒適的純白留白空間，避免貼邊不好對準掃描槍
-        const rawAvailH = Math.max(260, window.innerHeight - 250);
-        const rotLength = Math.max(220, Math.min(360, Math.round(rawAvailH * 0.72)));
+        // 旋轉90度適中比例顯示：長度收斂在 240~290px（約螢幕高度 52%），上下兩端留出充足純白靜音區，掃描槍不用拉遠就能一次完整掃進
+        const rawAvailH = Math.max(240, window.innerHeight - 250);
+        const rotLength = Math.max(235, Math.min(290, Math.round(rawAvailH * 0.54)));
         const availW = Math.max(240, window.innerWidth - 36);
         container.innerHTML = `
           <div class="w-full flex-1 flex flex-col items-center justify-between px-3 py-2.5 rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -1899,7 +1899,7 @@
                 複製條碼號碼
               </button>
             </div>
-            <div class="fs-rotated-wrap flex-1 py-4" style="min-height:${rotLength + 48}px;">
+            <div class="fs-rotated-wrap flex-1 py-6" style="min-height:${rotLength + 72}px;">
               <div class="fs-rotated-inner">
                 <svg id="fs-svg1" class="barcode-svg"></svg>
                 <div id="fs-qr1" class="hidden qr-box"></div>
@@ -1907,11 +1907,11 @@
             </div>
           </div>
         `;
-        const rotBarHeight = Math.min(115, Math.max(82, Math.floor(availW * 0.30)));
-        const rotBarWidth = Math.max(1.9, Math.min(2.4, rotLength / 155));
+        const rotBarHeight = Math.min(92, Math.max(68, Math.floor(availW * 0.24)));
+        const rotBarWidth = Math.max(1.5, Math.min(1.85, rotLength / 155));
         drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), rotBarHeight, rotBarWidth, item.qrImage || '');
 
-        // 保留條碼兩端純白靜音區，不強制貼滿邊界
+        // 適中尺寸與充足純白靜音區，掃描槍最容易對焦讀取
         const rotImg = document.querySelector('#fs-qr1 img');
         if (rotImg) {
           rotImg.style.maxHeight = rotBarHeight + 'px';
@@ -1922,7 +1922,7 @@
         const rotSvg = document.getElementById('fs-svg1');
         if (rotSvg && !rotSvg.classList.contains('hidden')) {
           rotSvg.style.width = rotLength + 'px';
-          rotSvg.style.maxWidth = '82vw';
+          rotSvg.style.maxWidth = '72vw';
           rotSvg.style.height = 'auto';
         }
       } else {
