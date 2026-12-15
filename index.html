@@ -143,9 +143,12 @@
       <button type="button" onclick="openAdminPermModal('pending')" class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black transition">立即核對</button>
     </div>
 
-    <div class="flex items-center justify-between text-xs text-slate-400 mb-3">
-      <span id="countLabel">共 0 筆</span>
-      <span>點擊卡片開啟「全螢幕直式亮碼」</span>
+    <div class="flex items-center justify-between gap-2 text-xs text-slate-400 mb-3">
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <span id="countLabel">共 0 筆</span>
+        <span id="categorySumBadge" class="hidden text-sm font-black text-amber-300 tracking-wide"></span>
+      </div>
+      <span class="shrink-0">點擊卡片開啟「全螢幕直式亮碼」</span>
     </div>
     <div id="cardsGrid" class="grid grid-cols-1 gap-3.5"></div>
   </main>
@@ -378,6 +381,13 @@
       <input id="catNameInput" type="text" placeholder="請輸入目錄名稱（例如：全家商品卡）"
         class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
         onkeydown="if(event.key==='Enter') submitCatModal()">
+      <label class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-800/70 border border-slate-700/80 cursor-pointer select-none">
+        <input id="catSumCheckbox" type="checkbox" class="w-4 h-4 rounded accent-amber-400">
+        <div class="text-xs">
+          <div class="font-bold text-amber-300">加總並顯示此資料夾餘額</div>
+          <div class="text-slate-400 text-[11px] mt-0.5">開啟後會在列表上方自動加總未刪除票券面額</div>
+        </div>
+      </label>
       <div class="flex justify-end gap-2">
         <button type="button" onclick="closeCatModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold">取消</button>
         <button type="button" onclick="submitCatModal()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold">確定</button>
@@ -434,10 +444,32 @@
     const SB_CFG_KEY = 'barcode_manager_supabase_cfg';
     const DEFAULT_CATS = ['發票載具條碼', '7-11 商品卡'];
 
+    const SUM_CATS_KEY = 'barcode_manager_v5_sum_cats';
     let rawStoredCats = JSON.parse(localStorage.getItem(CAT_STORAGE_KEY) || 'null') || [...DEFAULT_CATS];
     let alertMetaTags = rawStoredCats.filter(c => typeof c === 'string' && c.startsWith('__alert_meta__:'));
-    let categories = rawStoredCats.filter(c => !(typeof c === 'string' && c.startsWith('__alert_meta__:')));
+    let sumMetaTag = rawStoredCats.find(c => typeof c === 'string' && c.startsWith('__sum_cats__:'));
+    let sumEnabledCategories = JSON.parse(localStorage.getItem(SUM_CATS_KEY) || 'null');
+    if (!Array.isArray(sumEnabledCategories)) {
+      if (sumMetaTag) {
+        try { sumEnabledCategories = JSON.parse(sumMetaTag.slice('__sum_cats__:'.length)); } catch (e) { sumEnabledCategories = ['7-11 商品卡']; }
+      } else {
+        sumEnabledCategories = ['7-11 商品卡'];
+      }
+    }
+    let categories = rawStoredCats.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:'))));
     if (!categories.length) categories = [...DEFAULT_CATS];
+
+    function isCategorySumEnabled(catName) {
+      return Array.isArray(sumEnabledCategories) && sumEnabledCategories.includes(catName);
+    }
+    function setCategorySumEnabled(catName, enabled) {
+      if (!Array.isArray(sumEnabledCategories)) sumEnabledCategories = [];
+      if (enabled) {
+        if (!sumEnabledCategories.includes(catName)) sumEnabledCategories.push(catName);
+      } else {
+        sumEnabledCategories = sumEnabledCategories.filter(c => c !== catName);
+      }
+    }
     let currentCategory = categories[0] || '發票載具條碼';
     let items = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
 
@@ -461,6 +493,7 @@
       ];
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
       localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
+      localStorage.setItem(SUM_CATS_KEY, JSON.stringify(sumEnabledCategories));
     }
 
     let sbClient = null;
@@ -672,8 +705,9 @@
       }
       updateCloudUI('☁️ 同步中...');
       const mergedCategories = [
-        ...categories.filter(c => !(typeof c === 'string' && c.startsWith('__alert_meta__:'))),
-        ...alertMetaTags
+        ...categories.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:')))),
+        ...alertMetaTags,
+        `__sum_cats__:${JSON.stringify(sumEnabledCategories || [])}`
       ];
       const { error } = await sbClient.from('barcode_vault').upsert({
         user_id: currentUser.id,
@@ -706,7 +740,14 @@
           items = data.items;
           if (Array.isArray(data.categories) && data.categories.length) {
             alertMetaTags = data.categories.filter(c => typeof c === 'string' && c.startsWith('__alert_meta__:'));
-            categories = data.categories.filter(c => !(typeof c === 'string' && c.startsWith('__alert_meta__:')));
+            const pulledSumTag = data.categories.find(c => typeof c === 'string' && c.startsWith('__sum_cats__:'));
+            if (pulledSumTag) {
+              try {
+                const parsed = JSON.parse(pulledSumTag.slice('__sum_cats__:'.length));
+                if (Array.isArray(parsed)) sumEnabledCategories = parsed;
+              } catch (e) {}
+            }
+            categories = data.categories.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:'))));
             if (!categories.length) categories = [...DEFAULT_CATS];
             if (currentCategory !== '__TRASH__' && !categories.includes(currentCategory)) {
               currentCategory = categories[0];
@@ -714,6 +755,7 @@
           }
           localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
           localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
+          localStorage.setItem(SUM_CATS_KEY, JSON.stringify(sumEnabledCategories));
           renderCategories();
           renderCards();
           updateCloudUI('☁️ 已同步');
@@ -815,6 +857,8 @@
       document.getElementById('catModalTitle').textContent = '新增目錄';
       const input = document.getElementById('catNameInput');
       input.value = '';
+      const sumCb = document.getElementById('catSumCheckbox');
+      if (sumCb) sumCb.checked = false;
       document.getElementById('catModal').classList.remove('hidden');
       setTimeout(() => input.focus(), 50);
     }
@@ -822,9 +866,11 @@
     function openRenameCategoryModal(oldName) {
       catModalMode = 'rename';
       catModalOldName = oldName;
-      document.getElementById('catModalTitle').textContent = '修改目錄名稱';
+      document.getElementById('catModalTitle').textContent = '目錄設定';
       const input = document.getElementById('catNameInput');
       input.value = oldName;
+      const sumCb = document.getElementById('catSumCheckbox');
+      if (sumCb) sumCb.checked = isCategorySumEnabled(oldName);
       document.getElementById('catModal').classList.remove('hidden');
       setTimeout(() => { input.focus(); input.select(); }, 50);
     }
@@ -836,12 +882,14 @@
     function submitCatModal() {
       const trimmed = document.getElementById('catNameInput').value.trim();
       if (!trimmed) return;
+      const wantSum = Boolean(document.getElementById('catSumCheckbox')?.checked);
       if (catModalMode === 'add') {
         if (categories.includes(trimmed)) {
           showConfirmDialog('提示', '此目錄名稱已存在！', [{ label: '知道了', className: 'px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold' }]);
           return;
         }
         categories.push(trimmed);
+        setCategorySumEnabled(trimmed, wantSum);
         currentCategory = trimmed;
       } else {
         if (trimmed !== catModalOldName) {
@@ -851,12 +899,13 @@
           }
           categories = categories.map(c => (c === catModalOldName ? trimmed : c));
           items = items.map(it => (it.category === catModalOldName ? { ...it, category: trimmed } : it));
+          setCategorySumEnabled(catModalOldName, false);
           if (currentCategory === catModalOldName) currentCategory = trimmed;
         }
+        setCategorySumEnabled(trimmed, wantSum);
       }
       saveAll();
       closeCatModal();
-      renderCategories();
       renderCategories();
       renderCards();
     }
@@ -875,7 +924,7 @@
               className: 'px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold',
               onClick: () => {
                 items = items.map(i => (i.category === catName ? { ...i, category: fallback } : i));
-                categories = categories.filter(c => c !== catName);
+                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false);
                 if (currentCategory === catName) currentCategory = categories[0];
                 saveAll(); renderCategories(); renderCards();
               }
@@ -886,7 +935,7 @@
               onClick: () => {
                 const nowIso = new Date().toISOString();
                 items = items.map(i => (i.category === catName && !i.deleted ? { ...i, deleted: true, deletedAt: nowIso } : i));
-                categories = categories.filter(c => c !== catName);
+                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false);
                 if (currentCategory === catName) currentCategory = categories[0];
                 saveAll(); renderCategories(); renderCards();
               }
@@ -903,7 +952,7 @@
               label: '確定刪除',
               className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
               onClick: () => {
-                categories = categories.filter(c => c !== catName);
+                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false);
                 if (currentCategory === catName) currentCategory = categories[0];
                 saveAll(); renderCategories(); renderCards();
               }
@@ -1254,6 +1303,22 @@
       document.getElementById('countLabel').textContent = isTrashView
         ? (isSearching ? `垃圾桶搜尋「${q}」：共 ${list.length} 張` : `垃圾桶：共 ${list.length} 張已使用/待清除條碼`)
         : (isSearching ? `全目錄搜尋「${q}」：共 ${list.length} 張` : `${currentCategory}：共 ${list.length} 張`);
+
+      const sumBadgeEl = document.getElementById('categorySumBadge');
+      if (sumBadgeEl) {
+        if (!isTrashView && !isSearching && isCategorySumEnabled(currentCategory)) {
+          let totalBalance = 0;
+          list.forEach(it => {
+            const val = parseNumericAmount(it.amount);
+            if (Number.isFinite(val)) totalBalance += val;
+          });
+          const formattedSum = Number.isInteger(totalBalance) ? String(totalBalance) : totalBalance.toFixed(2).replace(/\.00$/, '');
+          sumBadgeEl.textContent = `總額: ${formattedSum} 元`;
+          sumBadgeEl.classList.remove('hidden');
+        } else {
+          sumBadgeEl.classList.add('hidden');
+        }
+      }
       grid.innerHTML = '';
 
       if (isTrashView) {
@@ -2981,7 +3046,7 @@
           if (Array.isArray(data.items)) {
             items = data.items.map((it, idx) => normalizeImportedItem(it, idx));
             if (Array.isArray(data.categories) && data.categories.length) {
-              categories = data.categories.filter(c => !(typeof c === 'string' && c.startsWith('__alert_meta__:')));
+              categories = data.categories.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:'))));
               if (!categories.length) categories = [...DEFAULT_CATS];
             }
             items.forEach(it => {
