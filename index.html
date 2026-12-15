@@ -381,13 +381,22 @@
       <input id="catNameInput" type="text" placeholder="請輸入目錄名稱（例如：全家商品卡）"
         class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
         onkeydown="if(event.key==='Enter') submitCatModal()">
-      <label class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-800/70 border border-slate-700/80 cursor-pointer select-none">
-        <input id="catSumCheckbox" type="checkbox" class="w-4 h-4 rounded accent-amber-400">
-        <div class="text-xs">
-          <div class="font-bold text-amber-300">加總並顯示此資料夾餘額</div>
-          <div class="text-slate-400 text-[11px] mt-0.5">開啟後會在列表上方自動加總未刪除票券面額</div>
-        </div>
-      </label>
+      <div class="space-y-2">
+        <label class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-800/70 border border-slate-700/80 cursor-pointer select-none">
+          <input id="catSumCheckbox" type="checkbox" class="w-4 h-4 rounded accent-amber-400">
+          <div class="text-xs">
+            <div class="font-bold text-amber-300">加總並顯示此資料夾餘額</div>
+            <div class="text-slate-400 text-[11px] mt-0.5">開啟後會在列表上方自動加總未刪除票券面額</div>
+          </div>
+        </label>
+        <label class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-800/70 border border-slate-700/80 cursor-pointer select-none">
+          <input id="catCopyCheckbox" type="checkbox" class="w-4 h-4 rounded accent-emerald-400">
+          <div class="text-xs">
+            <div class="font-bold text-emerald-300">開啟複製選項</div>
+            <div class="text-slate-400 text-[11px] mt-0.5">勾選時顯示複製按鈕並可複製條碼號碼；取消則隱藏且無法複製</div>
+          </div>
+        </label>
+      </div>
       <div class="flex justify-end gap-2">
         <button type="button" onclick="closeCatModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold">取消</button>
         <button type="button" onclick="submitCatModal()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold">確定</button>
@@ -445,9 +454,14 @@
     const DEFAULT_CATS = ['發票載具條碼', '7-11 商品卡'];
 
     const SUM_CATS_KEY = 'barcode_manager_v5_sum_cats';
+    const COPY_CATS_KEY = 'barcode_manager_v5_copy_cats';
     let rawStoredCats = JSON.parse(localStorage.getItem(CAT_STORAGE_KEY) || 'null') || [...DEFAULT_CATS];
     let alertMetaTags = rawStoredCats.filter(c => typeof c === 'string' && c.startsWith('__alert_meta__:'));
     let sumMetaTag = rawStoredCats.find(c => typeof c === 'string' && c.startsWith('__sum_cats__:'));
+    let copyMetaTag = rawStoredCats.find(c => typeof c === 'string' && c.startsWith('__copy_cats__:'));
+    let categories = rawStoredCats.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:') || c.startsWith('__copy_cats__:'))));
+    if (!categories.length) categories = [...DEFAULT_CATS];
+
     let sumEnabledCategories = JSON.parse(localStorage.getItem(SUM_CATS_KEY) || 'null');
     if (!Array.isArray(sumEnabledCategories)) {
       if (sumMetaTag) {
@@ -456,8 +470,15 @@
         sumEnabledCategories = ['7-11 商品卡'];
       }
     }
-    let categories = rawStoredCats.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:'))));
-    if (!categories.length) categories = [...DEFAULT_CATS];
+
+    let copyEnabledCategories = JSON.parse(localStorage.getItem(COPY_CATS_KEY) || 'null');
+    if (!Array.isArray(copyEnabledCategories)) {
+      if (copyMetaTag) {
+        try { copyEnabledCategories = JSON.parse(copyMetaTag.slice('__copy_cats__:'.length)); } catch (e) { copyEnabledCategories = [...categories]; }
+      } else {
+        copyEnabledCategories = [...categories];
+      }
+    }
 
     function isCategorySumEnabled(catName) {
       return Array.isArray(sumEnabledCategories) && sumEnabledCategories.includes(catName);
@@ -468,6 +489,18 @@
         if (!sumEnabledCategories.includes(catName)) sumEnabledCategories.push(catName);
       } else {
         sumEnabledCategories = sumEnabledCategories.filter(c => c !== catName);
+      }
+    }
+
+    function isCategoryCopyEnabled(catName) {
+      return Array.isArray(copyEnabledCategories) && copyEnabledCategories.includes(catName);
+    }
+    function setCategoryCopyEnabled(catName, enabled) {
+      if (!Array.isArray(copyEnabledCategories)) copyEnabledCategories = [];
+      if (enabled) {
+        if (!copyEnabledCategories.includes(catName)) copyEnabledCategories.push(catName);
+      } else {
+        copyEnabledCategories = copyEnabledCategories.filter(c => c !== catName);
       }
     }
     let currentCategory = categories[0] || '發票載具條碼';
@@ -494,6 +527,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
       localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
       localStorage.setItem(SUM_CATS_KEY, JSON.stringify(sumEnabledCategories));
+      localStorage.setItem(COPY_CATS_KEY, JSON.stringify(copyEnabledCategories));
     }
 
     let sbClient = null;
@@ -705,9 +739,10 @@
       }
       updateCloudUI('☁️ 同步中...');
       const mergedCategories = [
-        ...categories.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:')))),
+        ...categories.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:') || c.startsWith('__copy_cats__:')))),
         ...alertMetaTags,
-        `__sum_cats__:${JSON.stringify(sumEnabledCategories || [])}`
+        `__sum_cats__:${JSON.stringify(sumEnabledCategories || [])}`,
+        `__copy_cats__:${JSON.stringify(copyEnabledCategories || [])}`
       ];
       const { error } = await sbClient.from('barcode_vault').upsert({
         user_id: currentUser.id,
@@ -747,8 +782,17 @@
                 if (Array.isArray(parsed)) sumEnabledCategories = parsed;
               } catch (e) {}
             }
-            categories = data.categories.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:'))));
+            const pulledCopyTag = data.categories.find(c => typeof c === 'string' && c.startsWith('__copy_cats__:'));
+            categories = data.categories.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:') || c.startsWith('__copy_cats__:'))));
             if (!categories.length) categories = [...DEFAULT_CATS];
+            if (pulledCopyTag) {
+              try {
+                const parsedCopy = JSON.parse(pulledCopyTag.slice('__copy_cats__:'.length));
+                if (Array.isArray(parsedCopy)) copyEnabledCategories = parsedCopy;
+              } catch (e) {}
+            } else {
+              copyEnabledCategories = [...categories];
+            }
             if (currentCategory !== '__TRASH__' && !categories.includes(currentCategory)) {
               currentCategory = categories[0];
             }
@@ -756,6 +800,7 @@
           localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
           localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
           localStorage.setItem(SUM_CATS_KEY, JSON.stringify(sumEnabledCategories));
+          localStorage.setItem(COPY_CATS_KEY, JSON.stringify(copyEnabledCategories));
           renderCategories();
           renderCards();
           updateCloudUI('☁️ 已同步');
@@ -775,6 +820,10 @@
         memberNickname = payload.nickname || '';
         memberAllowedCategories = Array.isArray(payload.allowed_categories) ? payload.allowed_categories : [];
         categories = [...memberAllowedCategories];
+        if (Array.isArray(payload.copy_categories)) {
+          copyEnabledCategories = payload.copy_categories;
+          localStorage.setItem(COPY_CATS_KEY, JSON.stringify(copyEnabledCategories));
+        }
         items = Array.isArray(payload.items) ? payload.items : [];
         if (!categories.includes(currentCategory)) {
           currentCategory = categories[0] || '';
@@ -859,6 +908,8 @@
       input.value = '';
       const sumCb = document.getElementById('catSumCheckbox');
       if (sumCb) sumCb.checked = false;
+      const copyCb = document.getElementById('catCopyCheckbox');
+      if (copyCb) copyCb.checked = true;
       document.getElementById('catModal').classList.remove('hidden');
       setTimeout(() => input.focus(), 50);
     }
@@ -871,6 +922,8 @@
       input.value = oldName;
       const sumCb = document.getElementById('catSumCheckbox');
       if (sumCb) sumCb.checked = isCategorySumEnabled(oldName);
+      const copyCb = document.getElementById('catCopyCheckbox');
+      if (copyCb) copyCb.checked = isCategoryCopyEnabled(oldName);
       document.getElementById('catModal').classList.remove('hidden');
       setTimeout(() => { input.focus(); input.select(); }, 50);
     }
@@ -883,6 +936,7 @@
       const trimmed = document.getElementById('catNameInput').value.trim();
       if (!trimmed) return;
       const wantSum = Boolean(document.getElementById('catSumCheckbox')?.checked);
+      const wantCopy = Boolean(document.getElementById('catCopyCheckbox')?.checked);
       if (catModalMode === 'add') {
         if (categories.includes(trimmed)) {
           showConfirmDialog('提示', '此目錄名稱已存在！', [{ label: '知道了', className: 'px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold' }]);
@@ -890,6 +944,7 @@
         }
         categories.push(trimmed);
         setCategorySumEnabled(trimmed, wantSum);
+        setCategoryCopyEnabled(trimmed, wantCopy);
         currentCategory = trimmed;
       } else {
         if (trimmed !== catModalOldName) {
@@ -900,9 +955,11 @@
           categories = categories.map(c => (c === catModalOldName ? trimmed : c));
           items = items.map(it => (it.category === catModalOldName ? { ...it, category: trimmed } : it));
           setCategorySumEnabled(catModalOldName, false);
+          setCategoryCopyEnabled(catModalOldName, false);
           if (currentCategory === catModalOldName) currentCategory = trimmed;
         }
         setCategorySumEnabled(trimmed, wantSum);
+        setCategoryCopyEnabled(trimmed, wantCopy);
       }
       saveAll();
       closeCatModal();
@@ -924,7 +981,7 @@
               className: 'px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold',
               onClick: () => {
                 items = items.map(i => (i.category === catName ? { ...i, category: fallback } : i));
-                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false);
+                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false); setCategoryCopyEnabled(catName, false);
                 if (currentCategory === catName) currentCategory = categories[0];
                 saveAll(); renderCategories(); renderCards();
               }
@@ -935,7 +992,7 @@
               onClick: () => {
                 const nowIso = new Date().toISOString();
                 items = items.map(i => (i.category === catName && !i.deleted ? { ...i, deleted: true, deletedAt: nowIso } : i));
-                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false);
+                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false); setCategoryCopyEnabled(catName, false);
                 if (currentCategory === catName) currentCategory = categories[0];
                 saveAll(); renderCategories(); renderCards();
               }
@@ -952,7 +1009,7 @@
               label: '確定刪除',
               className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
               onClick: () => {
-                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false);
+                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false); setCategoryCopyEnabled(catName, false);
                 if (currentCategory === catName) currentCategory = categories[0];
                 saveAll(); renderCategories(); renderCards();
               }
@@ -1370,6 +1427,7 @@
         const showCatBadge = isSearching || isTrashView;
         let actionsHtml = '';
 
+        const allowCopy = isCategoryCopyEnabled(item.category);
         if (isTrashView) {
           actionsHtml = `
             <button type="button" data-act="restore" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-300 text-xs font-bold flex items-center gap-1 transition" title="還原回原分類">
@@ -1381,6 +1439,7 @@
           `;
         } else if (admin) {
           actionsHtml = `
+            ${allowCopy ? `
             <button type="button" data-act="copy1" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 transition" title="${hasTwo ? '複製第一段條碼' : '複製條碼'}">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
               <span>${hasTwo ? '複製1' : '複製'}</span>
@@ -1389,22 +1448,23 @@
             <button type="button" data-act="copy2" class="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1 transition" title="複製第二段條碼">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
               <span>複製2</span>
-            </button>` : ''}
+            </button>` : ''}` : ''}
             <button type="button" data-act="pin" class="p-1.5 rounded-lg hover:bg-slate-800 ${item.pinned ? 'text-amber-400' : 'text-slate-500'}" title="置頂">★</button>
             <button type="button" data-act="edit" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white" title="編輯">✎</button>
             <button type="button" data-act="del" class="p-1.5 rounded-lg hover:bg-slate-800 text-rose-400 hover:text-rose-300" title="丟入垃圾桶">🗑</button>
           `;
         } else {
-          // 一般使用者極簡操作鈕：複製 + 我已使用（發票載具條碼為永久共用條碼，不顯示刪除/回報按鈕）
+          // 一般使用者極簡操作鈕：複製（依目錄設定顯示） + 我已使用（發票載具條碼為永久共用條碼，不顯示刪除/回報按鈕）
           const isProtected = isProtectedCarrierItem(item);
           actionsHtml = `
+            ${allowCopy ? `
             <button type="button" data-act="copy1" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 transition">
               <span>${hasTwo ? '複製1' : '複製'}</span>
             </button>
             ${hasTwo ? `
             <button type="button" data-act="copy2" class="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1 transition">
               <span>複製2</span>
-            </button>` : ''}
+            </button>` : ''}` : ''}
             ${isProtected
               ? `<span class="px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 text-[11px] font-semibold">共用載具</span>`
               : (isReportedUsed
@@ -1476,9 +1536,10 @@
           card.querySelector('[data-act="restore"]').addEventListener('click', e => { e.stopPropagation(); restoreCard(item.id); });
           card.querySelector('[data-act="permDel"]').addEventListener('click', e => { e.stopPropagation(); permanentlyDeleteCard(item.id); });
         } else if (admin) {
-          card.querySelector('[data-act="copy1"]').addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code, hasTwo ? '第一段' : '條碼'); });
+          const copy1Btn = card.querySelector('[data-act="copy1"]');
+          if (copy1Btn) copy1Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code, hasTwo ? '第一段' : '條碼', item.category); });
           const copy2Btn = card.querySelector('[data-act="copy2"]');
-          if (copy2Btn) copy2Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code2, '第二段'); });
+          if (copy2Btn) copy2Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code2, '第二段', item.category); });
           card.querySelector('[data-act="pin"]').addEventListener('click', e => { e.stopPropagation(); togglePin(item.id); });
           card.querySelector('[data-act="edit"]').addEventListener('click', e => { e.stopPropagation(); openEditModal(item.id); });
           card.querySelector('[data-act="del"]').addEventListener('click', e => { e.stopPropagation(); deleteCard(item.id); });
@@ -1487,9 +1548,10 @@
           const rejectBtn = card.querySelector('[data-act="rejectUsed"]');
           if (rejectBtn) rejectBtn.addEventListener('click', e => { e.stopPropagation(); rejectMemberUsedCard(item.id); });
         } else {
-          card.querySelector('[data-act="copy1"]').addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code, hasTwo ? '第一段' : '條碼'); });
+          const copy1Btn = card.querySelector('[data-act="copy1"]');
+          if (copy1Btn) copy1Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code, hasTwo ? '第一段' : '條碼', item.category); });
           const copy2Btn = card.querySelector('[data-act="copy2"]');
-          if (copy2Btn) copy2Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code2, '第二段'); });
+          if (copy2Btn) copy2Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code2, '第二段', item.category); });
           const repBtn = card.querySelector('[data-act="reportUsed"]');
           if (repBtn) repBtn.addEventListener('click', e => { e.stopPropagation(); memberReportUsed(item.id, true); });
           const unrepBtn = card.querySelector('[data-act="unreportUsed"]');
@@ -1505,8 +1567,9 @@
       });
     }
 
-    function copyCodeText(text, label = '') {
+    function copyCodeText(text, label = '', categoryName = null) {
       if (!text) return;
+      if (categoryName && !isCategoryCopyEnabled(categoryName)) return;
       const showToast = () => {
         const toast = document.getElementById('copyToast');
         if (!toast) return;
@@ -1962,13 +2025,14 @@
         const availW = Math.max(280, window.innerWidth - 32);
         const rotThickness = Math.max(185, Math.min(235, Math.round(availW * 0.58)));
         container.innerHTML = `
-          <div class="w-full flex-1 flex flex-col items-center justify-between px-3 py-2.5 rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div class="w-full flex-1 flex flex-col items-center justify-between px-3 py-2.5 rounded-2xl border border-slate-200 bg-white shadow-sm select-none" oncopy="return false" oncut="return false">
             <div class="w-full flex items-center justify-between shrink-0 mb-1">
               <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">旋轉90°放大（${String(item.code || '').trim().length}碼）</span>
-              <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '條碼')" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              ${isCategoryCopyEnabled(item.category) ? `
+              <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '條碼', fullscreenList[fullscreenIndex].category)" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
                 複製條碼號碼
-              </button>
+              </button>` : ''}
             </div>
             <div class="fs-rotated-wrap flex-1 py-3" style="min-height:${rotLength + 44}px;">
               <div class="fs-rotated-inner">
@@ -1999,26 +2063,30 @@
         }
       } else {
         // 正常方向：移除 max-w-md 限制並縮小左右邊距，讓條碼直接撐滿整個手機螢幕寬度
+        const allowFsCopy = isCategoryCopyEnabled(item.category);
         container.innerHTML = `
-          <div class="w-full px-1.5 py-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
+          <div class="w-full px-1.5 py-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative select-none" oncopy="return false" oncut="return false">
+            ${(hasTwo || allowFsCopy) ? `
             <div class="flex items-center justify-between px-1.5 mb-1.5">
               <span class="text-xs font-extrabold text-blue-600">${hasTwo ? '① 第一段條碼' : ''}</span>
-              <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '${hasTwo ? '第一段' : '條碼'}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              ${allowFsCopy ? `
+              <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '${hasTwo ? '第一段' : '條碼'}', fullscreenList[fullscreenIndex].category)" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
                 複製條碼號碼
-              </button>
-            </div>
+              </button>` : ''}
+            </div>` : ''}
             <svg id="fs-svg1" class="barcode-svg w-full"></svg>
             <div id="fs-qr1" class="hidden qr-box w-full"></div>
           </div>
           ${hasTwo ? `
-            <div class="w-full px-1.5 py-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
+            <div class="w-full px-1.5 py-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative select-none" oncopy="return false" oncut="return false">
               <div class="flex items-center justify-between px-1.5 mb-1.5">
                 <span class="text-xs font-extrabold text-amber-600">② 第二段條碼</span>
-                <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code2, '第二段')" class="px-3 py-1.5 rounded-xl bg-amber-600 active:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                ${allowFsCopy ? `
+                <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code2, '第二段', fullscreenList[fullscreenIndex].category)" class="px-3 py-1.5 rounded-xl bg-amber-600 active:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
                   <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
                   複製第二段號碼
-                </button>
+                </button>` : ''}
               </div>
               <svg id="fs-svg2" class="barcode-svg w-full"></svg>
               <div id="fs-qr2" class="hidden qr-box w-full"></div>
@@ -3052,7 +3120,7 @@
           if (Array.isArray(data.items)) {
             items = data.items.map((it, idx) => normalizeImportedItem(it, idx));
             if (Array.isArray(data.categories) && data.categories.length) {
-              categories = data.categories.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:'))));
+              categories = data.categories.filter(c => !(typeof c === 'string' && (c.startsWith('__alert_meta__:') || c.startsWith('__sum_cats__:') || c.startsWith('__copy_cats__:'))));
               if (!categories.length) categories = [...DEFAULT_CATS];
             }
             items.forEach(it => {
