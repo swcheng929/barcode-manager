@@ -1191,6 +1191,11 @@
           );
         })
         .sort((a, b) => {
+          // 1. 按星星（置頂）最優先：無視到期日與面額，強制排在最前面
+          const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+          if (pinDiff !== 0) return pinDiff;
+
+          // 2. 其次依有效期限排序（越快到期的排越前面，無有效期限排後面）
           const aHasExp = Boolean(a.expiryDate && a.expiryDate.trim());
           const bHasExp = Boolean(b.expiryDate && b.expiryDate.trim());
 
@@ -1202,11 +1207,12 @@
             if (cmp !== 0) return cmp;
           }
 
+          // 3. 最後依面額小到大排序
           const amtA = parseNumericAmount(a.amount);
           const amtB = parseNumericAmount(b.amount);
           if (amtA !== amtB) return amtA - amtB;
 
-          return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+          return 0;
         });
     }
 
