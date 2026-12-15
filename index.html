@@ -24,7 +24,8 @@
     }
     svg.barcode-svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
     svg.barcode-svg.hidden, .qr-box.hidden { display: none !important; }
-    .qr-box img { margin: 0 auto; display: block; }
+    .qr-box { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; }
+    .qr-box img, .qr-box canvas { margin: 0 auto !important; display: block; }
     .fs-rotated-wrap {
       display: flex;
       align-items: center;
@@ -1384,6 +1385,60 @@
       img.src = dataUrl;
     }
 
+    const __trimmedSquareQrCache = {};
+    function trimSquareQrDataUrl(dataUrl, callback) {
+      if (!dataUrl || !dataUrl.startsWith('data:image')) { callback(dataUrl); return; }
+      if (__trimmedSquareQrCache[dataUrl]) { callback(__trimmedSquareQrCache[dataUrl]); return; }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if (!w || !h) { callback(dataUrl); return; }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0);
+          const data = ctx.getImageData(0, 0, w, h).data;
+          let top = h, bottom = 0, left = w, right = 0;
+          for (let y = 0; y < h; y++) {
+            const off = y * w * 4;
+            for (let x = 0; x < w; x++) {
+              const p = off + x * 4;
+              if (data[p + 3] > 20 && (data[p] < 210 || data[p + 1] < 210 || data[p + 2] < 210)) {
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+                if (x < left) left = x;
+                if (x > right) right = x;
+              }
+            }
+          }
+          if (bottom <= top || right <= left) { callback(dataUrl); return; }
+          const bw = right - left + 1;
+          const bh = bottom - top + 1;
+          const side = Math.max(bw, bh);
+          const pad = 4;
+          const outSide = side + pad * 2;
+          const outC = document.createElement('canvas');
+          outC.width = outSide; outC.height = outSide;
+          const octx = outC.getContext('2d');
+          octx.fillStyle = '#ffffff';
+          octx.fillRect(0, 0, outSide, outSide);
+          octx.imageSmoothingEnabled = false;
+          const dx = pad + Math.floor((side - bw) / 2);
+          const dy = pad + Math.floor((side - bh) / 2);
+          octx.drawImage(c, left, top, bw, bh, dx, dy, bw, bh);
+          const trimmedUrl = outC.toDataURL('image/png');
+          __trimmedSquareQrCache[dataUrl] = trimmedUrl;
+          callback(trimmedUrl);
+        } catch (e) {
+          callback(dataUrl);
+        }
+      };
+      img.onerror = () => callback(dataUrl);
+      img.src = dataUrl;
+    }
+
     function drawBarcodeToElements(code, format, svgEl, qrContainerEl, height = 56, width = 2, qrImageDataUrl = '') {
       if (!code && !qrImageDataUrl) return;
       if (format === 'QR') {
@@ -1393,7 +1448,25 @@
           qrContainerEl.innerHTML = '';
           const qrSize = Math.min(230, Math.max(108, Math.round(height * 1.95)));
 
-          // QR Code 一律使用高解析純向量 QRCode.js 繪製，上下左右零多餘白邊
+          if (qrImageDataUrl) {
+            const img = document.createElement('img');
+            img.src = qrImageDataUrl;
+            img.alt = code || 'QR Code';
+            img.style.width = qrSize + 'px';
+            img.style.height = qrSize + 'px';
+            img.style.objectFit = 'contain';
+            img.style.imageRendering = 'pixelated';
+            img.style.margin = '0 auto';
+            trimSquareQrDataUrl(qrImageDataUrl, (cleanUrl) => { if (img.src !== cleanUrl) img.src = cleanUrl; });
+            qrContainerEl.appendChild(img);
+            if (code) {
+              const textTag = document.createElement('div');
+              textTag.className = 'text-[11px] font-mono text-slate-700 mt-1.5 break-all text-center';
+              textTag.textContent = code;
+              qrContainerEl.appendChild(textTag);
+            }
+            return;
+          }
 
           if (typeof window.QRCode === 'function') {
             try {
@@ -2734,7 +2807,16 @@
                   cctx.fillStyle = '#ffffff';
                   cctx.fillRect(0, 0, 240, 240);
                   cctx.imageSmoothingEnabled = false;
-                  cctx.drawImage(canvas, cx, cy, cw, ch, 4, 4, 232, 232);
+                  cctx.drawImage(canvas, cx, cy, cw, ch, 2, 2, 236, 236);
+                  // 純黑白銳化，讓原圖 QR Code 模組邊緣極度清晰且與原票券 100% 一致
+                  const qData = cctx.getImageData(0, 0, 240, 240);
+                  const qd = qData.data;
+                  for (let i = 0; i < qd.length; i += 4) {
+                    const lum = 0.299 * qd[i] + 0.587 * qd[i + 1] + 0.114 * qd[i + 2];
+                    const v = lum < 165 ? 0 : 255;
+                    qd[i] = v; qd[i + 1] = v; qd[i + 2] = v; qd[i + 3] = 255;
+                  }
+                  cctx.putImageData(qData, 0, 0);
                   croppedQrUrl = cropCanvas.toDataURL('image/png');
                 }
               } catch (cropErr) {}
@@ -2742,7 +2824,7 @@
             rawCandidates.push({
               value: qr.data.trim(),
               format: 'QR',
-              qrImage: '',
+              qrImage: croppedQrUrl,
               y: sy + topY,
               bottomY: sy + bottomY,
               h: bottomY - topY,
