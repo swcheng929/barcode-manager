@@ -1885,10 +1885,10 @@
       const container = document.getElementById('fsBarcodesContainer');
 
       if (isRotated && !hasTwo) {
-        // 旋轉90度精巧比例顯示：長度固定收斂在 240~275px，上下兩端留出大片純白靜音區，掃描槍不用拉遠就能秒讀
-        const rawAvailH = Math.max(240, window.innerHeight - 250);
-        const rotLength = Math.max(230, Math.min(275, Math.round(rawAvailH * 0.50)));
-        const availW = Math.max(240, window.innerWidth - 36);
+        // 旋轉90度黃金比例顯示：長度約 325~355px、條碼厚度約 98~112px，上下留白充足且線條寬厚好刷
+        const rawAvailH = Math.max(280, window.innerHeight - 245);
+        const rotLength = Math.max(315, Math.min(355, Math.round(rawAvailH * 0.66)));
+        const availW = Math.max(260, window.innerWidth - 32);
         container.innerHTML = `
           <div class="w-full flex-1 flex flex-col items-center justify-between px-3 py-2.5 rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div class="w-full flex items-center justify-between shrink-0 mb-1">
@@ -1898,7 +1898,7 @@
                 複製條碼號碼
               </button>
             </div>
-            <div class="fs-rotated-wrap flex-1 py-6" style="min-height:${rotLength + 80}px;">
+            <div class="fs-rotated-wrap flex-1 py-4" style="min-height:${rotLength + 56}px;">
               <div class="fs-rotated-inner">
                 <svg id="fs-svg1" class="barcode-svg"></svg>
                 <div id="fs-qr1" class="hidden qr-box"></div>
@@ -1906,11 +1906,11 @@
             </div>
           </div>
         `;
-        const rotBarHeight = Math.min(82, Math.max(64, Math.floor(availW * 0.21)));
-        const rotBarWidth = 1.45;
+        const rotBarHeight = Math.min(115, Math.max(96, Math.floor(availW * 0.30)));
+        const rotBarWidth = 1.95;
         drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), rotBarHeight, rotBarWidth, item.qrImage || '');
 
-        // 強制縮放至 rotLength（約 240~275px），上下兩端留出充足空白
+        // 設定為黃金中庸尺寸（長 ~335px、厚 ~105px），上下兩端各留約 50px 純白靜音區
         const rotImg = document.querySelector('#fs-qr1 img');
         if (rotImg) {
           rotImg.style.maxHeight = rotBarHeight + 'px';
