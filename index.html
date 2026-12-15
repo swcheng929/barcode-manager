@@ -24,6 +24,30 @@
     }
     svg.barcode-svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
     .qr-box img, .qr-box canvas { margin: 0 auto; display: block; }
+    .fs-rotated-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      overflow: hidden;
+    }
+    .fs-rotated-inner {
+      transform: rotate(90deg);
+      transform-origin: center center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .fs-rotated-inner svg.barcode-svg {
+      max-width: none !important;
+      width: auto !important;
+      height: auto !important;
+    }
+    .fs-rotated-inner .qr-box img {
+      max-width: none !important;
+      width: auto !important;
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen pb-24 select-none">
@@ -144,14 +168,19 @@
       </button>
     </div>
 
-    <div id="fsSwipeArea" class="flex-1 flex flex-col justify-center items-center px-4 py-3 overflow-y-auto bg-white">
-      <div class="flex items-center justify-center gap-2 flex-wrap mb-1">
-        <h2 id="fsTitle" class="text-xl font-black text-slate-900 text-center"></h2>
-        <span id="fsAmountBadge" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-sm font-black"></span>
+    <div id="fsSwipeArea" class="flex-1 flex flex-col justify-center items-center px-1.5 py-2 overflow-y-auto bg-white">
+      <div id="fsHeaderInfo" class="w-full text-center shrink-0 mb-2">
+        <div class="flex items-center justify-center gap-2 flex-wrap mb-0.5">
+          <h2 id="fsTitle" class="text-xl font-black text-slate-900 text-center"></h2>
+          <span id="fsAmountBadge" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-sm font-black"></span>
+          <button type="button" id="fsRotateToggleBtn" onclick="toggleFullscreenRotate()" class="px-2.5 py-1 rounded-lg bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-bold">
+            🔄 切換直/橫向
+          </button>
+        </div>
+        <div id="fsExpiryLabel" class="text-xs font-bold text-slate-500 text-center"></div>
+        <p id="fsNote" class="text-xs text-slate-500 text-center mt-0.5"></p>
       </div>
-      <div id="fsExpiryLabel" class="text-xs font-bold text-slate-500 text-center mb-1"></div>
-      <p id="fsNote" class="text-xs text-slate-500 text-center mb-4"></p>
-      <div id="fsBarcodesContainer" class="w-full max-w-md flex flex-col gap-5 items-center justify-center"></div>
+      <div id="fsBarcodesContainer" class="w-full flex-1 flex flex-col gap-3 items-center justify-center"></div>
     </div>
 
     <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 shrink-0">
@@ -1758,10 +1787,31 @@
       });
     }
 
+    let fsManualRotateOverride = null;
+
+    function shouldAutoRotateBarcode(item) {
+      if (!item) return false;
+      const hasTwo = Boolean(item.code2 && item.code2.trim());
+      if (hasTwo) return false;
+      const fmt = String(item.format || 'CODE128').toUpperCase();
+      if (fmt === 'QR') return false;
+      const codeLen = String(item.code || '').trim().length;
+      return codeLen >= 16;
+    }
+
+    function toggleFullscreenRotate() {
+      const item = fullscreenList[fullscreenIndex];
+      if (!item) return;
+      const currentRotated = fsManualRotateOverride !== null ? fsManualRotateOverride : shouldAutoRotateBarcode(item);
+      fsManualRotateOverride = !currentRotated;
+      renderFullscreenCard();
+    }
+
     function openFullscreen(index) {
       fullscreenList = getFilteredItems();
       if (!fullscreenList.length) return;
       fullscreenIndex = Math.max(0, Math.min(index, fullscreenList.length - 1));
+      fsManualRotateOverride = null;
       document.getElementById('fullscreenModal').classList.remove('hidden');
       renderFullscreenCard();
       try {
@@ -1772,6 +1822,7 @@
     }
 
     function closeFullscreen() {
+      fsManualRotateOverride = null;
       document.getElementById('fullscreenModal').classList.add('hidden');
       try {
         if (document.fullscreenElement) {
@@ -1803,7 +1854,7 @@
       const expInfo = formatExpiryInfo(item.expiryDate);
       const expEl = document.getElementById('fsExpiryLabel');
       expEl.textContent = expInfo.text;
-      expEl.className = `text-xs font-bold text-center mb-1 ${expInfo.fsClass}`;
+      expEl.className = `text-xs font-bold text-center ${expInfo.fsClass}`;
 
       document.getElementById('fsNote').textContent = item.note || '';
       const fsDelBtn = document.getElementById('fsDeleteBtn');
@@ -1825,38 +1876,105 @@
       document.getElementById('fsNextBtn').disabled = fullscreenIndex >= fullscreenList.length - 1;
 
       const hasTwo = Boolean(item.code2 && item.code2.trim());
+      const isRotated = fsManualRotateOverride !== null ? fsManualRotateOverride : shouldAutoRotateBarcode(item);
+      const rotBtn = document.getElementById('fsRotateToggleBtn');
+      if (rotBtn) {
+        rotBtn.classList.toggle('hidden', hasTwo || String(item.format || '').toUpperCase() === 'QR');
+        rotBtn.textContent = isRotated ? '🔄 切回橫置' : '🔄 旋轉90°放大';
+      }
+
       const container = document.getElementById('fsBarcodesContainer');
-      container.innerHTML = `
-        <div class="w-full p-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
-          <div class="flex items-center justify-between mb-1">
-            <span class="text-xs font-extrabold text-blue-600">${hasTwo ? '① 第一段條碼' : ''}</span>
-            <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '${hasTwo ? '第一段' : '條碼'}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-              複製條碼號碼
-            </button>
-          </div>
-          <svg id="fs-svg1" class="barcode-svg"></svg>
-          <div id="fs-qr1" class="hidden qr-box"></div>
-        </div>
-        ${hasTwo ? `
-          <div class="w-full p-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
-            <div class="flex items-center justify-between mb-1">
-              <span class="text-xs font-extrabold text-amber-600">② 第二段條碼</span>
-              <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code2, '第二段')" class="px-3 py-1.5 rounded-xl bg-amber-600 active:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+
+      if (isRotated && !hasTwo) {
+        // 16碼以上自動（或手動）旋轉90度撐滿手機垂直高度，讓長條碼線條大幅拉寬、秒刷不卡關
+        const availH = Math.max(300, Math.min(540, window.innerHeight - 235));
+        const availW = Math.max(240, window.innerWidth - 36);
+        container.innerHTML = `
+          <div class="w-full flex-1 flex flex-col items-center justify-between px-2 py-2 rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div class="w-full flex items-center justify-between shrink-0 mb-1">
+              <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">已自動旋轉90°放大（${String(item.code || '').trim().length}碼）</span>
+              <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '條碼')" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-                複製第二段號碼
+                複製條碼號碼
               </button>
             </div>
-            <svg id="fs-svg2" class="barcode-svg"></svg>
-            <div id="fs-qr2" class="hidden qr-box"></div>
+            <div class="fs-rotated-wrap flex-1" style="min-height:${availH}px;">
+              <div class="fs-rotated-inner">
+                <svg id="fs-svg1" class="barcode-svg"></svg>
+                <div id="fs-qr1" class="hidden qr-box"></div>
+              </div>
+            </div>
           </div>
-        ` : ''}
-      `;
+        `;
+        const rotBarHeight = Math.min(135, Math.max(95, Math.floor(availW * 0.36)));
+        const rotBarWidth = Math.max(2.1, Math.min(3.0, availH / 165));
+        drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), rotBarHeight, rotBarWidth, item.qrImage || '');
 
-      const barHeight = hasTwo ? 82 : 115;
-      drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), barHeight, 2.3, item.qrImage || '');
-      if (hasTwo) {
-        drawBarcodeToElements(item.code2, item.format2, document.getElementById('fs-svg2'), document.getElementById('fs-qr2'), barHeight, 2.3, item.qrImage2 || '');
+        // 若為原圖裁切一維條碼，設定寬度撐滿可用垂直長度
+        const rotImg = document.querySelector('#fs-qr1 img');
+        if (rotImg) {
+          rotImg.style.maxHeight = rotBarHeight + 'px';
+          rotImg.style.width = availH + 'px';
+          rotImg.style.maxWidth = availH + 'px';
+          rotImg.style.objectFit = 'contain';
+        }
+        const rotSvg = document.getElementById('fs-svg1');
+        if (rotSvg && !rotSvg.classList.contains('hidden')) {
+          rotSvg.style.width = availH + 'px';
+          rotSvg.style.height = 'auto';
+        }
+      } else {
+        // 正常方向：移除 max-w-md 限制並縮小左右邊距，讓條碼直接撐滿整個手機螢幕寬度
+        container.innerHTML = `
+          <div class="w-full px-1.5 py-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
+            <div class="flex items-center justify-between px-1.5 mb-1.5">
+              <span class="text-xs font-extrabold text-blue-600">${hasTwo ? '① 第一段條碼' : ''}</span>
+              <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '${hasTwo ? '第一段' : '條碼'}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                複製條碼號碼
+              </button>
+            </div>
+            <svg id="fs-svg1" class="barcode-svg w-full"></svg>
+            <div id="fs-qr1" class="hidden qr-box w-full"></div>
+          </div>
+          ${hasTwo ? `
+            <div class="w-full px-1.5 py-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative">
+              <div class="flex items-center justify-between px-1.5 mb-1.5">
+                <span class="text-xs font-extrabold text-amber-600">② 第二段條碼</span>
+                <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code2, '第二段')" class="px-3 py-1.5 rounded-xl bg-amber-600 active:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                  複製第二段號碼
+                </button>
+              </div>
+              <svg id="fs-svg2" class="barcode-svg w-full"></svg>
+              <div id="fs-qr2" class="hidden qr-box w-full"></div>
+            </div>
+          ` : ''}
+        `;
+
+        const barHeight = hasTwo ? 86 : 120;
+        drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), barHeight, 2.5, item.qrImage || '');
+        if (hasTwo) {
+          drawBarcodeToElements(item.code2, item.format2, document.getElementById('fs-svg2'), document.getElementById('fs-qr2'), barHeight, 2.5, item.qrImage2 || '');
+        }
+        // 讓全螢幕一維條碼水平撐滿卡片寬度
+        ['fs-svg1', 'fs-svg2'].forEach(svgId => {
+          const s = document.getElementById(svgId);
+          if (s && !s.classList.contains('hidden')) {
+            s.style.width = '100%';
+            s.style.height = 'auto';
+          }
+        });
+        ['fs-qr1', 'fs-qr2'].forEach((qrId, i) => {
+          const fmt = i === 0 ? item.format : item.format2;
+          if (fmt !== 'QR') {
+            const im = document.querySelector(`#${qrId} img`);
+            if (im) {
+              im.style.width = '100%';
+              im.style.maxHeight = (barHeight + 24) + 'px';
+            }
+          }
+        });
       }
     }
 
@@ -1864,6 +1982,7 @@
       const next = fullscreenIndex + delta;
       if (next >= 0 && next < fullscreenList.length) {
         fullscreenIndex = next;
+        fsManualRotateOverride = null;
         renderFullscreenCard();
       }
     }
