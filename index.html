@@ -49,6 +49,18 @@
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
+        <!-- 管理者專用：權限與核銷管理按鈕 -->
+        <button type="button" id="adminPermBtn" onclick="openAdminPermModal()" class="hidden relative px-2.5 py-2 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-300 text-xs font-bold flex items-center gap-1 transition">
+          <span>👑 權限管理</span>
+          <span id="adminPendingDot" class="hidden px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black">0</span>
+        </button>
+
+        <!-- 一般成員專用：一鍵同步按鈕 -->
+        <button type="button" id="memberSyncBtn" onclick="syncNow(true)" class="hidden px-3 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-300 text-xs font-bold flex items-center gap-1 transition">
+          <span>🔄 同步</span>
+        </button>
+
+        <!-- 管理者專用：更多選單 -->
         <div class="relative" id="moreMenuWrap">
           <button type="button" onclick="toggleMoreMenu(event)" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1 border border-slate-700/70">
             <span>⋯ 更多</span>
@@ -61,18 +73,21 @@
             <button type="button" onclick="syncNow(true); closeMoreMenu();" class="w-full px-3.5 py-2.5 text-left text-emerald-300 hover:bg-slate-700/80 flex items-center gap-2">
               <span>🔄</span> 立即同步雲端
             </button>
-            <div class="border-t border-slate-700 my-1"></div>
-            <button type="button" onclick="exportBackup(); closeMoreMenu();" class="w-full px-3.5 py-2.5 text-left text-slate-200 hover:bg-slate-700/80 flex items-center gap-2">
-              <span>💾</span> 匯出備份 (.json)
-            </button>
-            <label class="w-full px-3.5 py-2.5 text-left text-slate-200 hover:bg-slate-700/80 flex items-center gap-2 cursor-pointer">
-              <span>📂</span> 還原備份
-              <input type="file" accept=".json" class="hidden" onchange="importBackup(event); closeMoreMenu();">
-            </label>
+            <div id="adminBackupSection">
+              <div class="border-t border-slate-700 my-1"></div>
+              <button type="button" onclick="exportBackup(); closeMoreMenu();" class="w-full px-3.5 py-2.5 text-left text-slate-200 hover:bg-slate-700/80 flex items-center gap-2">
+                <span>💾</span> 匯出備份 (.json)
+              </button>
+              <label class="w-full px-3.5 py-2.5 text-left text-slate-200 hover:bg-slate-700/80 flex items-center gap-2 cursor-pointer">
+                <span>📂</span> 還原備份
+                <input type="file" accept=".json" class="hidden" onchange="importBackup(event); closeMoreMenu();">
+              </label>
+            </div>
           </div>
         </div>
 
-        <button type="button" onclick="openAddModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-sm font-semibold shadow-lg shadow-blue-600/30 flex items-center gap-1 transition">
+        <!-- 管理者專用：新增條碼 -->
+        <button type="button" id="addBarcodeBtn" onclick="openAddModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-sm font-semibold shadow-lg shadow-blue-600/30 flex items-center gap-1 transition">
           <span class="text-base leading-none">+</span> 新增條碼
         </button>
       </div>
@@ -96,6 +111,15 @@
 
   <!-- 主內容列表 -->
   <main class="max-w-2xl mx-auto px-4 pt-4">
+    <!-- 管理者專用：成員回報已使用待審核提醒橫幅 -->
+    <div id="adminPendingBanner" class="hidden mb-3 px-3.5 py-2.5 rounded-2xl bg-amber-950/50 border border-amber-500/40 flex items-center justify-between gap-2 text-xs">
+      <div class="text-amber-200 font-semibold flex items-center gap-1.5">
+        <span>🔔</span>
+        <span id="adminPendingBannerText">有成員標註條碼已使用完畢，待您確認刪除</span>
+      </div>
+      <button type="button" onclick="openAdminPermModal('pending')" class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black transition">立即核對</button>
+    </div>
+
     <div class="flex items-center justify-between text-xs text-slate-400 mb-3">
       <span id="countLabel">共 0 筆</span>
       <span>點擊卡片開啟「全螢幕直式亮碼」</span>
@@ -114,9 +138,9 @@
         <div id="fsCategoryBadge" class="text-[11px] font-bold text-blue-600"></div>
         <div id="fsIndexIndicator" class="text-xs font-extrabold text-slate-700">第 1 / 1 張</div>
       </div>
-      <button type="button" onclick="deleteCurrentFullscreenCard()" class="flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 active:bg-rose-700 text-white font-bold text-sm shadow">
+      <button type="button" id="fsDeleteBtn" onclick="deleteCurrentFullscreenCard()" class="flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 active:bg-rose-700 text-white font-bold text-sm shadow">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-        用完刪除
+        <span id="fsDeleteBtnLabel">用完刪除</span>
       </button>
     </div>
 
@@ -270,7 +294,7 @@
         <div class="text-xs text-emerald-300 font-bold">✅ 已連線並登入雲端帳號</div>
         <div id="cloudUserEmail" class="text-xs font-mono text-slate-200 break-all"></div>
         <div class="grid grid-cols-2 gap-2 pt-1">
-          <button type="button" onclick="pushToCloud(true)" class="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">⬆ 上傳覆蓋雲端</button>
+          <button type="button" id="cloudPushBtn" onclick="pushToCloud(true)" class="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">⬆ 上傳覆蓋雲端</button>
           <button type="button" onclick="pullFromCloud(true)" class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">⬇ 從雲端下載還原</button>
         </div>
         <button type="button" onclick="signOutCloud()" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-rose-900/50 text-rose-300 text-xs font-semibold">登出雲端帳號</button>
@@ -333,10 +357,49 @@
     </div>
   </div>
 
+  <!-- 管理者專用：成員權限與核銷審核視窗 -->
+  <div id="adminPermModal" class="fixed inset-0 z-[10000] bg-black/85 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-xl w-full p-4 sm:p-5 shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
+        <div class="flex items-center gap-2">
+          <h4 class="text-base font-bold text-white flex items-center gap-1.5">👑 成員權限與核銷管理</h4>
+          <button type="button" onclick="loadAdminMembers(true)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-sky-300 font-bold">🔄 刷新名單</button>
+        </div>
+        <button type="button" onclick="closeAdminPermModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">✕</button>
+      </div>
+
+      <!-- 分頁切換 -->
+      <div class="grid grid-cols-2 gap-2 mt-3 shrink-0">
+        <button type="button" id="adminTabMembersBtn" onclick="switchAdminTab('members')" class="py-2 rounded-xl bg-blue-600 text-white text-xs font-bold transition">
+          👥 成員目錄授權
+        </button>
+        <button type="button" id="adminTabPendingBtn" onclick="switchAdminTab('pending')" class="py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold transition">
+          ⚠️ 成員用完待審核 (<span id="adminTabPendingCount">0</span>)
+        </button>
+      </div>
+
+      <div id="adminPermFeedback" class="hidden mt-2.5 text-xs px-3 py-2 rounded-xl border shrink-0"></div>
+
+      <!-- 分頁 1：成員名單與目錄勾選 -->
+      <div id="adminMembersPane" class="mt-3 overflow-y-auto space-y-3 pr-1 flex-1">
+        <div class="text-xs text-slate-400 bg-slate-800/50 px-3 py-2 rounded-xl border border-slate-800">
+          點選下方目錄標籤即可切換「開放（藍燈）/ 關閉（灰燈）」，修改暱稱或權限後請按該成員卡片的「儲存設定」。
+        </div>
+        <div id="adminMembersList" class="space-y-3"></div>
+      </div>
+
+      <!-- 分頁 2：成員回報用完待審核清單 -->
+      <div id="adminPendingPane" class="hidden mt-3 overflow-y-auto space-y-2.5 pr-1 flex-1">
+        <div id="adminPendingList" class="space-y-2.5"></div>
+      </div>
+    </div>
+  </div>
+
   <script>
     // ====== 您的 Supabase 專屬專案連線資訊（已自動寫入） ======
     const DEFAULT_SUPABASE_URL = 'https://xrfjxnhksmqpwmpedbfl.supabase.co';
     const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_PfRIkVIlDQWSFMDfClvlQw_2EuRE2LK';
+    const ADMIN_EMAIL = 'swcheng929@gmail.com';
 
     const STORAGE_KEY = 'barcode_manager_v5_items';
     const CAT_STORAGE_KEY = 'barcode_manager_v5_cats';
@@ -406,22 +469,90 @@
       }
     }
 
+    let memberAllowedCategories = [];
+    let memberNickname = '';
+    let adminMembersCache = [];
+    let currentAdminTab = 'members';
+
+    function isAdminUser() {
+      return Boolean(currentUser && (currentUser.email || '').trim().toLowerCase() === ADMIN_EMAIL);
+    }
+
+    function applyRoleUI() {
+      const admin = isAdminUser();
+      const isLoggedIn = Boolean(currentUser);
+      const adminPermBtn = document.getElementById('adminPermBtn');
+      const memberSyncBtn = document.getElementById('memberSyncBtn');
+      const addBarcodeBtn = document.getElementById('addBarcodeBtn');
+      const moreMenuWrap = document.getElementById('moreMenuWrap');
+      const adminBackupSection = document.getElementById('adminBackupSection');
+      const subTitleEl = document.querySelector('header p');
+      const fsDelLabel = document.getElementById('fsDeleteBtnLabel');
+
+      if (!isLoggedIn || admin) {
+        // 管理者或未登入本機模式
+        if (adminPermBtn) adminPermBtn.classList.toggle('hidden', !admin);
+        if (memberSyncBtn) memberSyncBtn.classList.add('hidden');
+        if (addBarcodeBtn) addBarcodeBtn.classList.remove('hidden');
+        if (moreMenuWrap) moreMenuWrap.classList.remove('hidden');
+        if (adminBackupSection) adminBackupSection.classList.remove('hidden');
+        if (subTitleEl) subTitleEl.textContent = admin ? '管理者主控台 · 共享條碼與權限管理' : '載具 · 7-11 商品卡 · 雲端同步';
+        if (fsDelLabel) fsDelLabel.textContent = '用完刪除';
+      } else {
+        // 一般註冊成員極簡介面
+        if (adminPermBtn) adminPermBtn.classList.add('hidden');
+        if (memberSyncBtn) memberSyncBtn.classList.remove('hidden');
+        if (addBarcodeBtn) addBarcodeBtn.classList.add('hidden');
+        if (moreMenuWrap) moreMenuWrap.classList.add('hidden');
+        if (adminBackupSection) adminBackupSection.classList.add('hidden');
+        const labelName = memberNickname ? `${memberNickname} (${currentUser.email})` : currentUser.email;
+        if (subTitleEl) subTitleEl.textContent = `成員模式 · ${labelName}`;
+        if (fsDelLabel) fsDelLabel.textContent = '已使用完畢';
+      }
+      updateAdminPendingIndicators();
+    }
+
+    function updateAdminPendingIndicators() {
+      const pendingItems = isAdminUser() ? items.filter(i => !i.deleted && i.usedBy) : [];
+      const count = pendingItems.length;
+      const dot = document.getElementById('adminPendingDot');
+      const banner = document.getElementById('adminPendingBanner');
+      const bannerText = document.getElementById('adminPendingBannerText');
+      const tabCount = document.getElementById('adminTabPendingCount');
+      if (dot) {
+        dot.textContent = String(count);
+        dot.classList.toggle('hidden', count === 0);
+      }
+      if (tabCount) tabCount.textContent = String(count);
+      if (banner) {
+        banner.classList.toggle('hidden', count === 0);
+        if (bannerText && count > 0) {
+          bannerText.textContent = `有 ${count} 張條碼已被成員標註用完，待您核對刪除`;
+        }
+      }
+    }
+
     function updateCloudUI(syncStateText = '') {
       const badge = document.getElementById('cloudStatusBadge');
       const loggedInBox = document.getElementById('cloudLoggedInBox');
       const authForm = document.getElementById('cloudAuthForm');
+      const cloudPushBtn = document.getElementById('cloudPushBtn');
       if (currentUser) {
         badge.textContent = syncStateText || '☁️ 已同步';
         badge.className = 'px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/40 text-[10px] font-bold text-emerald-300';
         loggedInBox.classList.remove('hidden');
         authForm.classList.add('hidden');
-        document.getElementById('cloudUserEmail').textContent = currentUser.email;
+        document.getElementById('cloudUserEmail').textContent = isAdminUser()
+          ? `${currentUser.email}（👑 管理者）`
+          : (memberNickname ? `${memberNickname} (${currentUser.email})` : currentUser.email);
+        if (cloudPushBtn) cloudPushBtn.classList.toggle('hidden', !isAdminUser());
       } else {
         badge.textContent = sbClient ? '☁️ 點此登入同步' : '☁️ 設定雲端';
         badge.className = 'px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300 hover:border-blue-400';
         loggedInBox.classList.add('hidden');
         authForm.classList.remove('hidden');
       }
+      applyRoleUI();
     }
 
     function showCloudFeedback(msg, isErr = false) {
@@ -473,7 +604,7 @@
       if (data.session) {
         currentUser = data.user;
         updateCloudUI();
-        await pushToCloud(true);
+        await pullFromCloud(true);
       } else {
         showCloudFeedback('註冊成功！若專案有開啟信箱驗證，請先至信箱點擊驗證連結再登入。', false);
       }
@@ -482,12 +613,28 @@
     async function signOutCloud() {
       if (sbClient) await sbClient.auth.signOut();
       currentUser = null;
+      memberAllowedCategories = [];
+      memberNickname = '';
+      if (!isAdminUser()) {
+        items = [];
+        categories = [...DEFAULT_CATS];
+        currentCategory = categories[0];
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(CAT_STORAGE_KEY);
+      }
       updateCloudUI();
-      showCloudFeedback('已登出雲端帳號（本機資料仍保留）。', false);
+      renderCategories();
+      renderCards();
+      showCloudFeedback('已登出雲端帳號。', false);
     }
 
     async function pushToCloud(notify = false) {
       if (!sbClient || !currentUser) return;
+      // 僅管理者可寫入主庫 barcode_vault
+      if (!isAdminUser()) {
+        if (notify) showCloudFeedback('一般成員無權覆蓋主資料庫，請使用「用完回報」功能。', true);
+        return;
+      }
       updateCloudUI('☁️ 同步中...');
       const mergedCategories = [
         ...categories.filter(c => !(typeof c === 'string' && c.startsWith('__alert_meta__:'))),
@@ -504,37 +651,70 @@
         if (notify) showCloudFeedback('上傳雲端失敗：' + error.message, true);
       } else {
         updateCloudUI('☁️ 已同步');
-        if (notify) showCloudFeedback(`已成功將 ${items.length} 筆條碼同步至雲端！`, false);
+        updateAdminPendingIndicators();
+        if (notify) showCloudFeedback(`已成功將 ${items.length} 筆條碼同步至雲端主庫！`, false);
       }
     }
 
     async function pullFromCloud(notify = false) {
       if (!sbClient || !currentUser) return;
       updateCloudUI('☁️ 讀取中...');
-      const { data, error } = await sbClient.from('barcode_vault').select('*').eq('user_id', currentUser.id).maybeSingle();
-      if (error) {
-        updateCloudUI('⚠️ 讀取失敗');
-        if (notify) showCloudFeedback('讀取雲端資料失敗：' + error.message, true);
-        return;
-      }
-      if (data && Array.isArray(data.items)) {
-        items = data.items;
-        if (Array.isArray(data.categories) && data.categories.length) {
-          alertMetaTags = data.categories.filter(c => typeof c === 'string' && c.startsWith('__alert_meta__:'));
-          categories = data.categories.filter(c => !(typeof c === 'string' && c.startsWith('__alert_meta__:')));
-          if (!categories.length) categories = [...DEFAULT_CATS];
-          if (currentCategory !== '__TRASH__' && !categories.includes(currentCategory)) {
-            currentCategory = categories[0];
+
+      if (isAdminUser()) {
+        const { data, error } = await sbClient.from('barcode_vault').select('*').eq('user_id', currentUser.id).maybeSingle();
+        if (error) {
+          updateCloudUI('⚠️ 讀取失敗');
+          if (notify) showCloudFeedback('讀取雲端資料失敗：' + error.message, true);
+          return;
+        }
+        if (data && Array.isArray(data.items)) {
+          items = data.items;
+          if (Array.isArray(data.categories) && data.categories.length) {
+            alertMetaTags = data.categories.filter(c => typeof c === 'string' && c.startsWith('__alert_meta__:'));
+            categories = data.categories.filter(c => !(typeof c === 'string' && c.startsWith('__alert_meta__:')));
+            if (!categories.length) categories = [...DEFAULT_CATS];
+            if (currentCategory !== '__TRASH__' && !categories.includes(currentCategory)) {
+              currentCategory = categories[0];
+            }
           }
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+          localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
+          renderCategories();
+          renderCards();
+          updateCloudUI('☁️ 已同步');
+          if (notify) showCloudFeedback(`已從雲端主庫同步載入 ${items.length} 筆條碼！`, false);
+        } else {
+          await pushToCloud(notify);
+        }
+      } else {
+        // 一般註冊成員：透過安全 RPC 僅取得被管理者勾選開放的目錄與條碼
+        const { data, error } = await sbClient.rpc('get_member_shared_vault');
+        if (error) {
+          updateCloudUI('⚠️ 讀取失敗');
+          if (notify) showCloudFeedback('讀取授權條碼失敗：' + error.message, true);
+          return;
+        }
+        const payload = data || {};
+        memberNickname = payload.nickname || '';
+        memberAllowedCategories = Array.isArray(payload.allowed_categories) ? payload.allowed_categories : [];
+        categories = [...memberAllowedCategories];
+        items = Array.isArray(payload.items) ? payload.items : [];
+        if (!categories.includes(currentCategory)) {
+          currentCategory = categories[0] || '';
         }
         localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
         localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
         renderCategories();
         renderCards();
         updateCloudUI('☁️ 已同步');
-        if (notify) showCloudFeedback(`已從雲端同步載入 ${items.length} 筆條碼！`, false);
-      } else {
-        await pushToCloud(notify);
+        if (notify) {
+          showCloudFeedback(
+            categories.length > 0
+              ? `已同步！目前開放 ${categories.length} 個目錄、共 ${items.length} 張條碼。`
+              : '帳號已連線，目前管理員尚未開通任何目錄給您。',
+            false
+          );
+        }
       }
     }
 
@@ -546,7 +726,8 @@
     function saveAll() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
       localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
-      if (sbClient && currentUser) {
+      updateAdminPendingIndicators();
+      if (sbClient && currentUser && isAdminUser()) {
         clearTimeout(syncTimer);
         syncTimer = setTimeout(() => pushToCloud(false), 600);
       }
@@ -700,6 +881,7 @@
     function renderCategories() {
       const bar = document.getElementById('categoryBar');
       bar.innerHTML = '';
+      const admin = !currentUser || isAdminUser();
 
       categories.forEach((cat, idx) => {
         const active = cat === currentCategory;
@@ -711,7 +893,7 @@
 
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'pl-3.5 pr-2 py-2';
+        btn.className = admin ? 'pl-3.5 pr-2 py-2' : 'px-3.5 py-2';
         btn.textContent = cat;
         btn.onclick = () => {
           currentCategory = cat;
@@ -726,62 +908,66 @@
         };
         wrap.appendChild(btn);
 
-        const editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.className = `pr-2 py-2 opacity-75 hover:opacity-100 ${isDefault ? 'pr-3' : ''}`;
-        editBtn.title = '修改目錄名稱';
-        editBtn.innerHTML = '✎';
-        editBtn.onclick = (e) => {
-          e.stopPropagation();
-          openRenameCategoryModal(cat);
-        };
-        wrap.appendChild(editBtn);
-
-        if (!isDefault) {
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'pr-3 py-2 opacity-75 hover:opacity-100 text-rose-300';
-          delBtn.title = '刪除目錄';
-          delBtn.innerHTML = '✕';
-          delBtn.onclick = (e) => {
+        if (admin) {
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = `pr-2 py-2 opacity-75 hover:opacity-100 ${isDefault ? 'pr-3' : ''}`;
+          editBtn.title = '修改目錄名稱';
+          editBtn.innerHTML = '✎';
+          editBtn.onclick = (e) => {
             e.stopPropagation();
-            deleteCategory(cat);
+            openRenameCategoryModal(cat);
           };
-          wrap.appendChild(delBtn);
+          wrap.appendChild(editBtn);
+
+          if (!isDefault) {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'pr-3 py-2 opacity-75 hover:opacity-100 text-rose-300';
+            delBtn.title = '刪除目錄';
+            delBtn.innerHTML = '✕';
+            delBtn.onclick = (e) => {
+              e.stopPropagation();
+              deleteCategory(cat);
+            };
+            wrap.appendChild(delBtn);
+          }
         }
 
         bar.appendChild(wrap);
       });
 
-      const addCatBtn = document.createElement('button');
-      addCatBtn.type = 'button';
-      addCatBtn.className = 'shrink-0 px-3 py-2 rounded-xl border border-dashed border-slate-600 hover:border-blue-400 text-slate-300 hover:text-blue-300 text-xs font-bold transition';
-      addCatBtn.textContent = '+ 新增目錄';
-      addCatBtn.onclick = openAddCategoryModal;
-      bar.appendChild(addCatBtn);
+      if (admin) {
+        const addCatBtn = document.createElement('button');
+        addCatBtn.type = 'button';
+        addCatBtn.className = 'shrink-0 px-3 py-2 rounded-xl border border-dashed border-slate-600 hover:border-blue-400 text-slate-300 hover:text-blue-300 text-xs font-bold transition';
+        addCatBtn.textContent = '+ 新增目錄';
+        addCatBtn.onclick = openAddCategoryModal;
+        bar.appendChild(addCatBtn);
 
-      const trashCount = items.filter(i => i.deleted).length;
-      const isTrashActive = currentCategory === '__TRASH__';
-      const trashBtn = document.createElement('button');
-      trashBtn.type = 'button';
-      trashBtn.className = `shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1 ${
-        isTrashActive
-          ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
-          : 'bg-slate-800/90 border border-slate-700/80 text-rose-300 hover:bg-slate-700'
-      }`;
-      trashBtn.textContent = trashCount > 0 ? `🗑 垃圾桶 (${trashCount})` : '🗑 垃圾桶';
-      trashBtn.onclick = () => {
-        currentCategory = '__TRASH__';
-        const sInput = document.getElementById('searchInput');
-        if (sInput && sInput.value) {
-          sInput.value = '';
-          const cBtn = document.getElementById('clearSearchBtn');
-          if (cBtn) cBtn.classList.add('hidden');
-        }
-        renderCategories();
-        renderCards();
-      };
-      bar.appendChild(trashBtn);
+        const trashCount = items.filter(i => i.deleted).length;
+        const isTrashActive = currentCategory === '__TRASH__';
+        const trashBtn = document.createElement('button');
+        trashBtn.type = 'button';
+        trashBtn.className = `shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1 ${
+          isTrashActive
+            ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
+            : 'bg-slate-800/90 border border-slate-700/80 text-rose-300 hover:bg-slate-700'
+        }`;
+        trashBtn.textContent = trashCount > 0 ? `🗑 垃圾桶 (${trashCount})` : '🗑 垃圾桶';
+        trashBtn.onclick = () => {
+          currentCategory = '__TRASH__';
+          const sInput = document.getElementById('searchInput');
+          if (sInput && sInput.value) {
+            sInput.value = '';
+            const cBtn = document.getElementById('clearSearchBtn');
+            if (cBtn) cBtn.classList.add('hidden');
+          }
+          renderCategories();
+          renderCards();
+        };
+        bar.appendChild(trashBtn);
+      }
     }
 
     function formatAmountDisplay(raw) {
@@ -995,12 +1181,41 @@
       return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
     }
 
+    function formatUsedAtShort(isoStr) {
+      if (!isoStr) return '';
+      try {
+        const d = new Date(isoStr);
+        if (isNaN(d.getTime())) return isoStr;
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mi = String(d.getMinutes()).padStart(2, '0');
+        return `${mm}/${dd} ${hh}:${mi}`;
+      } catch (e) {
+        return '';
+      }
+    }
+
     function renderCards() {
       const grid = document.getElementById('cardsGrid');
       const q = (document.getElementById('searchInput')?.value || '').trim();
       const isSearching = Boolean(q);
-      const isTrashView = currentCategory === '__TRASH__';
+      const admin = !currentUser || isAdminUser();
+      const isTrashView = admin && currentCategory === '__TRASH__';
       const list = getFilteredItems();
+
+      if (!admin && categories.length === 0) {
+        document.getElementById('countLabel').textContent = '尚未開通目錄權限';
+        grid.innerHTML = `
+          <div class="text-center py-14 px-5 rounded-2xl border border-dashed border-slate-700 bg-slate-900/60 text-slate-300 space-y-3">
+            <div class="text-2xl">🔒</div>
+            <p class="text-sm font-bold text-white">帳號已註冊連線成功！</p>
+            <p class="text-xs text-slate-400 leading-relaxed">目前管理員尚未勾選開放任何目錄給您。<br>請通知管理員（${ADMIN_EMAIL}）開通後，點擊右上角「🔄 同步」即可查看條碼。</p>
+            <button type="button" onclick="syncNow(true)" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">🔄 立即重新檢查權限</button>
+          </div>`;
+        return;
+      }
+
       document.getElementById('countLabel').textContent = isTrashView
         ? (isSearching ? `垃圾桶搜尋「${q}」：共 ${list.length} 張` : `垃圾桶：共 ${list.length} 張已使用/待清除條碼`)
         : (isSearching ? `全目錄搜尋「${q}」：共 ${list.length} 張` : `${currentCategory}：共 ${list.length} 張`);
@@ -1019,13 +1234,17 @@
       if (list.length === 0) {
         const emptyDiv = document.createElement('div');
         emptyDiv.className = 'text-center py-14 px-4 rounded-2xl border border-dashed border-slate-800 text-slate-400';
-        emptyDiv.innerHTML = isTrashView
-          ? `<p class="text-sm">${isSearching ? `垃圾桶中找不到符合「${escapeHtml(q)}」的條碼` : '垃圾桶目前是空的'}</p>`
-          : (isSearching
-            ? `<p class="text-sm mb-3">在所有目錄中都找不到符合「${escapeHtml(q)}」的條碼</p>
-               <button type="button" onclick="clearSearchInput()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold">清除搜尋條件</button>`
-            : `<p class="text-sm mb-2">目前「${escapeHtml(currentCategory)}」還沒有任何條碼</p>
-               <button type="button" onclick="openAddModal()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ 立即新增條碼</button>`);
+        if (isTrashView) {
+          emptyDiv.innerHTML = `<p class="text-sm">${isSearching ? `垃圾桶中找不到符合「${escapeHtml(q)}」的條碼` : '垃圾桶目前是空的'}</p>`;
+        } else if (isSearching) {
+          emptyDiv.innerHTML = `<p class="text-sm mb-3">在開放目錄中都找不到符合「${escapeHtml(q)}」的條碼</p>
+             <button type="button" onclick="clearSearchInput()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold">清除搜尋條件</button>`;
+        } else if (admin) {
+          emptyDiv.innerHTML = `<p class="text-sm mb-2">目前「${escapeHtml(currentCategory)}」還沒有任何條碼</p>
+             <button type="button" onclick="openAddModal()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ 立即新增條碼</button>`;
+        } else {
+          emptyDiv.innerHTML = `<p class="text-sm">目前「${escapeHtml(currentCategory)}」目錄內尚無可用條碼</p>`;
+        }
         grid.appendChild(emptyDiv);
         return;
       }
@@ -1034,42 +1253,92 @@
         const hasTwo = Boolean(item.code2 && item.code2.trim());
         const amountText = formatAmountDisplay(item.amount);
         const expInfo = formatExpiryInfo(item.expiryDate);
+        const isReportedUsed = Boolean(item.usedBy && item.usedBy.trim());
 
         const card = document.createElement('div');
-        card.className = isTrashView
-          ? 'bg-slate-900/75 border border-rose-900/50 hover:border-rose-500/50 rounded-2xl p-4 transition cursor-pointer shadow-sm'
-          : 'bg-slate-900 border border-slate-800 hover:border-blue-500/60 rounded-2xl p-4 transition cursor-pointer shadow-sm';
+        if (isTrashView) {
+          card.className = 'bg-slate-900/75 border border-rose-900/50 hover:border-rose-500/50 rounded-2xl p-4 transition cursor-pointer shadow-sm';
+        } else if (isReportedUsed) {
+          card.className = admin
+            ? 'bg-amber-950/25 border-2 border-amber-500/60 hover:border-amber-400 rounded-2xl p-4 transition cursor-pointer shadow-sm'
+            : 'bg-slate-900/60 border border-slate-700/80 rounded-2xl p-4 transition cursor-pointer opacity-75';
+        } else {
+          card.className = 'bg-slate-900 border border-slate-800 hover:border-blue-500/60 rounded-2xl p-4 transition cursor-pointer shadow-sm';
+        }
         card.onclick = () => openFullscreen(idx);
 
         const showCatBadge = isSearching || isTrashView;
-        const actionsHtml = isTrashView
-          ? `
-              <button type="button" data-act="restore" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-300 text-xs font-bold flex items-center gap-1 transition" title="還原回原分類">
-                <span>↩ 還原</span>
-              </button>
-              <button type="button" data-act="permDel" class="px-2.5 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-300 text-xs font-bold flex items-center gap-1 transition" title="永久刪除">
-                <span>✕ 清除</span>
-              </button>
-            `
-          : `
-              <button type="button" data-act="copy1" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 transition" title="${hasTwo ? '複製第一段條碼' : '複製條碼'}">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-                <span>${hasTwo ? '複製1' : '複製'}</span>
-              </button>
-              ${hasTwo ? `
-              <button type="button" data-act="copy2" class="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1 transition" title="複製第二段條碼">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-                <span>複製2</span>
-              </button>` : ''}
-              <button type="button" data-act="pin" class="p-1.5 rounded-lg hover:bg-slate-800 ${item.pinned ? 'text-amber-400' : 'text-slate-500'}" title="置頂">★</button>
-              <button type="button" data-act="edit" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white" title="編輯">✎</button>
-              <button type="button" data-act="del" class="p-1.5 rounded-lg hover:bg-slate-800 text-rose-400 hover:text-rose-300" title="丟入垃圾桶">🗑</button>
+        let actionsHtml = '';
+
+        if (isTrashView) {
+          actionsHtml = `
+            <button type="button" data-act="restore" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-300 text-xs font-bold flex items-center gap-1 transition" title="還原回原分類">
+              <span>↩ 還原</span>
+            </button>
+            <button type="button" data-act="permDel" class="px-2.5 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-300 text-xs font-bold flex items-center gap-1 transition" title="永久刪除">
+              <span>✕ 清除</span>
+            </button>
+          `;
+        } else if (admin) {
+          actionsHtml = `
+            <button type="button" data-act="copy1" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 transition" title="${hasTwo ? '複製第一段條碼' : '複製條碼'}">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+              <span>${hasTwo ? '複製1' : '複製'}</span>
+            </button>
+            ${hasTwo ? `
+            <button type="button" data-act="copy2" class="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1 transition" title="複製第二段條碼">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+              <span>複製2</span>
+            </button>` : ''}
+            <button type="button" data-act="pin" class="p-1.5 rounded-lg hover:bg-slate-800 ${item.pinned ? 'text-amber-400' : 'text-slate-500'}" title="置頂">★</button>
+            <button type="button" data-act="edit" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white" title="編輯">✎</button>
+            <button type="button" data-act="del" class="p-1.5 rounded-lg hover:bg-slate-800 text-rose-400 hover:text-rose-300" title="丟入垃圾桶">🗑</button>
+          `;
+        } else {
+          // 一般使用者極簡操作鈕：複製 + 我已使用（或取消回報）
+          actionsHtml = `
+            <button type="button" data-act="copy1" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 transition">
+              <span>${hasTwo ? '複製1' : '複製'}</span>
+            </button>
+            ${hasTwo ? `
+            <button type="button" data-act="copy2" class="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1 transition">
+              <span>複製2</span>
+            </button>` : ''}
+            ${isReportedUsed
+              ? `<button type="button" data-act="unreportUsed" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-bold transition">↩ 取消回報</button>`
+              : `<button type="button" data-act="reportUsed" class="px-2.5 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-300 text-xs font-bold transition">✓ 我已使用</button>`
+            }
+          `;
+        }
+
+        // 成員核銷標註提示條
+        let usedBannerHtml = '';
+        if (isReportedUsed && !isTrashView) {
+          const timeStr = formatUsedAtShort(item.usedAt);
+          if (admin) {
+            usedBannerHtml = `
+              <div class="mb-2.5 px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-between gap-2 text-xs">
+                <span class="text-amber-200 font-bold">⚠️ 已由 ${escapeHtml(item.usedBy)} ${timeStr ? '於 ' + escapeHtml(timeStr) + ' ' : ''}標註用完</span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" data-act="approveTrash" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">✓ 丟入垃圾桶</button>
+                  <button type="button" data-act="rejectUsed" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold">駁回</button>
+                </div>
+              </div>
             `;
+          } else {
+            usedBannerHtml = `
+              <div class="mb-2.5 px-3 py-1.5 rounded-xl bg-slate-800/90 border border-slate-700 text-xs text-amber-300 font-semibold">
+                ⏳ 您已回報使用完畢（${escapeHtml(timeStr)}），等待管理員確認清除
+              </div>
+            `;
+          }
+        }
 
         card.innerHTML = `
+          ${usedBannerHtml}
           <div class="flex items-start justify-between gap-2 mb-2">
             <div class="flex items-center gap-2 flex-wrap min-h-[28px]">
-              ${showCatBadge ? `<span class="px-2 py-0.5 rounded-md ${isTrashView ? 'bg-amber-500/20 border border-amber-500/40 text-amber-300' : 'bg-blue-500/20 text-blue-300'} text-[11px] font-bold">原分類：${escapeHtml(item.category || '未分類')}</span>` : ''}
+              ${showCatBadge ? `<span class="px-2 py-0.5 rounded-md ${isTrashView ? 'bg-amber-500/20 border border-amber-500/40 text-amber-300' : 'bg-blue-500/20 text-blue-300'} text-[11px] font-bold">${isTrashView ? '原分類：' : ''}${escapeHtml(item.category || '未分類')}</span>` : ''}
               <span class="text-xs ${expInfo.badgeClass}">${escapeHtml(expInfo.text)}</span>
             </div>
             <div class="flex items-center gap-1 shrink-0" data-actions="true">
@@ -1083,7 +1352,7 @@
             </div>
             ${amountText ? `<div class="shrink-0 px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xl font-black tracking-tight shadow-sm leading-none">${escapeHtml(amountText)}</div>` : ''}
           </div>
-          <div class="bg-white rounded-xl p-3 space-y-2 text-center ${isTrashView ? 'opacity-85' : ''}">
+          <div class="bg-white rounded-xl p-3 space-y-2 text-center ${isTrashView || isReportedUsed ? 'opacity-85' : ''}">
             <div>
               ${hasTwo ? '<div class="text-[10px] font-bold text-slate-400 text-center">第一段條碼</div>' : ''}
               <svg id="card-svg1-${item.id}" class="barcode-svg max-h-16"></svg>
@@ -1103,13 +1372,25 @@
         if (isTrashView) {
           card.querySelector('[data-act="restore"]').addEventListener('click', e => { e.stopPropagation(); restoreCard(item.id); });
           card.querySelector('[data-act="permDel"]').addEventListener('click', e => { e.stopPropagation(); permanentlyDeleteCard(item.id); });
-        } else {
+        } else if (admin) {
           card.querySelector('[data-act="copy1"]').addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code, hasTwo ? '第一段' : '條碼'); });
           const copy2Btn = card.querySelector('[data-act="copy2"]');
           if (copy2Btn) copy2Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code2, '第二段'); });
           card.querySelector('[data-act="pin"]').addEventListener('click', e => { e.stopPropagation(); togglePin(item.id); });
           card.querySelector('[data-act="edit"]').addEventListener('click', e => { e.stopPropagation(); openEditModal(item.id); });
           card.querySelector('[data-act="del"]').addEventListener('click', e => { e.stopPropagation(); deleteCard(item.id); });
+          const approveBtn = card.querySelector('[data-act="approveTrash"]');
+          if (approveBtn) approveBtn.addEventListener('click', e => { e.stopPropagation(); approveMemberUsedCard(item.id); });
+          const rejectBtn = card.querySelector('[data-act="rejectUsed"]');
+          if (rejectBtn) rejectBtn.addEventListener('click', e => { e.stopPropagation(); rejectMemberUsedCard(item.id); });
+        } else {
+          card.querySelector('[data-act="copy1"]').addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code, hasTwo ? '第一段' : '條碼'); });
+          const copy2Btn = card.querySelector('[data-act="copy2"]');
+          if (copy2Btn) copy2Btn.addEventListener('click', e => { e.stopPropagation(); copyCodeText(item.code2, '第二段'); });
+          const repBtn = card.querySelector('[data-act="reportUsed"]');
+          if (repBtn) repBtn.addEventListener('click', e => { e.stopPropagation(); memberReportUsed(item.id, true); });
+          const unrepBtn = card.querySelector('[data-act="unreportUsed"]');
+          if (unrepBtn) unrepBtn.addEventListener('click', e => { e.stopPropagation(); memberReportUsed(item.id, false); });
         }
 
         grid.appendChild(card);
@@ -1160,6 +1441,10 @@
     }
 
     function deleteCard(id) {
+      if (currentUser && !isAdminUser()) {
+        memberReportUsed(id, true);
+        return;
+      }
       const target = items.find(i => i.id === id);
       if (!target) return;
       showConfirmDialog(
@@ -1181,6 +1466,54 @@
       );
     }
 
+    async function memberReportUsed(id, isUsed = true) {
+      if (!sbClient || !currentUser) return;
+      const target = items.find(i => i.id === id);
+      if (!target) return;
+      const confirmTitle = isUsed ? '回報已使用完畢' : '取消已使用回報';
+      const confirmMsg = isUsed
+        ? `確定要標註「${target.title || '此條碼'}」已使用完畢並通知管理員刪除嗎？`
+        : `確定要取消「${target.title || '此條碼'}」的已使用標註嗎？`;
+      showConfirmDialog(
+        confirmTitle,
+        confirmMsg,
+        [
+          { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold' },
+          {
+            label: isUsed ? '確定回報' : '確定取消',
+            className: `px-4 py-2 rounded-xl ${isUsed ? 'bg-rose-600' : 'bg-blue-600'} text-white text-sm font-bold`,
+            onClick: async () => {
+              const { error } = await sbClient.rpc('member_mark_item_used', {
+                p_item_id: id,
+                p_is_used: isUsed
+              });
+              if (error) {
+                showConfirmDialog('回報失敗', error.message, [{ label: '關閉', className: 'px-4 py-2 rounded-xl bg-slate-800 text-white text-sm' }]);
+                return;
+              }
+              await pullFromCloud(false);
+            }
+          }
+        ]
+      );
+    }
+
+    function approveMemberUsedCard(id) {
+      items = items.map(i => (i.id === id ? { ...i, deleted: true, deletedAt: new Date().toISOString() } : i));
+      saveAll();
+      renderCategories();
+      renderCards();
+      renderAdminPendingList();
+    }
+
+    function rejectMemberUsedCard(id) {
+      items = items.map(i => (i.id === id ? { ...i, usedBy: '', usedAt: '' } : i));
+      saveAll();
+      renderCategories();
+      renderCards();
+      renderAdminPendingList();
+    }
+
     function restoreCard(id) {
       const target = items.find(i => i.id === id);
       if (!target) return;
@@ -1188,7 +1521,7 @@
       if (!categories.includes(targetCat)) {
         categories.push(targetCat);
       }
-      items = items.map(i => (i.id === id ? { ...i, deleted: false, deletedAt: '' } : i));
+      items = items.map(i => (i.id === id ? { ...i, deleted: false, deletedAt: '', usedBy: '', usedAt: '' } : i));
       saveAll();
       renderCategories();
       renderCards();
@@ -1236,6 +1569,183 @@
           }
         ]
       );
+    }
+
+    // ====== 管理者權限與核銷審核面板邏輯 ======
+    function showAdminPermFeedback(msg, isErr = false) {
+      const el = document.getElementById('adminPermFeedback');
+      if (!el) return;
+      el.classList.remove('hidden', 'bg-rose-950/80', 'border-rose-500/40', 'text-rose-300', 'bg-emerald-950/80', 'border-emerald-500/40', 'text-emerald-300');
+      el.classList.add(isErr ? 'bg-rose-950/80' : 'bg-emerald-950/80', isErr ? 'border-rose-500/40' : 'border-emerald-500/40', isErr ? 'text-rose-300' : 'text-emerald-300');
+      el.textContent = msg;
+    }
+
+    function switchAdminTab(tab) {
+      currentAdminTab = tab;
+      const mBtn = document.getElementById('adminTabMembersBtn');
+      const pBtn = document.getElementById('adminTabPendingBtn');
+      const mPane = document.getElementById('adminMembersPane');
+      const pPane = document.getElementById('adminPendingPane');
+      if (tab === 'members') {
+        mBtn.className = 'py-2 rounded-xl bg-blue-600 text-white text-xs font-bold transition';
+        pBtn.className = 'py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold transition';
+        mPane.classList.remove('hidden');
+        pPane.classList.add('hidden');
+      } else {
+        pBtn.className = 'py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-black transition';
+        mBtn.className = 'py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold transition';
+        pPane.classList.remove('hidden');
+        mPane.classList.add('hidden');
+        renderAdminPendingList();
+      }
+    }
+
+    async function openAdminPermModal(defaultTab = 'members') {
+      if (!isAdminUser()) return;
+      document.getElementById('adminPermFeedback').classList.add('hidden');
+      document.getElementById('adminPermModal').classList.remove('hidden');
+      switchAdminTab(defaultTab);
+      await loadAdminMembers(false);
+      renderAdminPendingList();
+    }
+
+    function closeAdminPermModal() {
+      document.getElementById('adminPermModal').classList.add('hidden');
+    }
+
+    async function loadAdminMembers(notify = false) {
+      if (!sbClient || !isAdminUser()) return;
+      const listEl = document.getElementById('adminMembersList');
+      listEl.innerHTML = '<div class="text-center py-6 text-xs text-slate-400">正在讀取註冊人員名單...</div>';
+      const { data, error } = await sbClient
+        .from('member_permissions')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) {
+        listEl.innerHTML = `<div class="text-xs text-rose-400 p-3 rounded-xl bg-rose-950/40">讀取失敗：${escapeHtml(error.message)}</div>`;
+        return;
+      }
+      adminMembersCache = (data || []).filter(m => (m.email || '').trim().toLowerCase() !== ADMIN_EMAIL);
+      renderAdminMembersList();
+      if (notify) showAdminPermFeedback(`已刷新，目前共有 ${adminMembersCache.length} 位註冊成員。`, false);
+    }
+
+    function renderAdminMembersList() {
+      const listEl = document.getElementById('adminMembersList');
+      if (!listEl) return;
+      if (adminMembersCache.length === 0) {
+        listEl.innerHTML = '<div class="text-center py-10 text-xs text-slate-400 border border-dashed border-slate-800 rounded-2xl">目前還沒有其他成員註冊帳號</div>';
+        return;
+      }
+      listEl.innerHTML = '';
+      adminMembersCache.forEach((m, idx) => {
+        const allowed = Array.isArray(m.allowed_categories) ? m.allowed_categories : [];
+        const nick = (m.nickname || '').trim();
+        const headerDisplay = nick ? `${nick} (${m.email})` : `未設定暱稱 (${m.email})`;
+        const regDate = m.created_at ? new Date(m.created_at).toLocaleDateString('zh-TW') : '';
+
+        const box = document.createElement('div');
+        box.className = 'p-3.5 rounded-2xl bg-slate-800/70 border border-slate-700/80 space-y-2.5';
+
+        const catButtonsHtml = categories.map(cat => {
+          const isChecked = allowed.includes(cat);
+          return `<button type="button" data-cat-toggle="${escapeHtml(cat)}" class="px-2.5 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1 ${
+            isChecked
+              ? 'bg-blue-600 border-blue-400 text-white shadow-sm'
+              : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+          }"><span>${isChecked ? '☑' : '☐'}</span><span>${escapeHtml(cat)}</span></button>`;
+        }).join('');
+
+        box.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-white break-all">${escapeHtml(headerDisplay)}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">註冊日期：${escapeHtml(regDate)} ｜ 已開通 ${allowed.length} 個目錄</div>
+            </div>
+            <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${allowed.length > 0 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}">
+              ${allowed.length > 0 ? '已開通' : '待開通'}
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <input type="text" data-nick-input="true" value="${escapeHtml(nick)}" placeholder="輸入成員暱稱（例如：老婆、小王）"
+              class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500">
+            <button type="button" data-save-member="true" class="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">儲存設定</button>
+          </div>
+
+          <div>
+            <div class="text-[11px] text-slate-400 mb-1.5">勾選開放給此成員查看的目錄：</div>
+            <div class="flex flex-wrap gap-1.5">${catButtonsHtml}</div>
+          </div>
+        `;
+
+        box.querySelectorAll('[data-cat-toggle]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const catName = btn.getAttribute('data-cat-toggle');
+            const curAllowed = Array.isArray(adminMembersCache[idx].allowed_categories) ? [...adminMembersCache[idx].allowed_categories] : [];
+            if (curAllowed.includes(catName)) {
+              adminMembersCache[idx].allowed_categories = curAllowed.filter(c => c !== catName);
+            } else {
+              curAllowed.push(catName);
+              adminMembersCache[idx].allowed_categories = curAllowed;
+            }
+            renderAdminMembersList();
+          });
+        });
+
+        box.querySelector('[data-save-member="true"]').addEventListener('click', async () => {
+          const newNick = box.querySelector('[data-nick-input="true"]').value.trim();
+          const newAllowed = adminMembersCache[idx].allowed_categories || [];
+          const { error } = await sbClient
+            .from('member_permissions')
+            .update({ nickname: newNick, allowed_categories: newAllowed })
+            .eq('user_id', m.user_id);
+          if (error) {
+            showAdminPermFeedback('儲存失敗：' + error.message, true);
+            return;
+          }
+          adminMembersCache[idx].nickname = newNick;
+          renderAdminMembersList();
+          showAdminPermFeedback(`已儲存「${newNick ? newNick + ' (' + m.email + ')' : m.email}」的暱稱與 ${newAllowed.length} 個目錄權限！`, false);
+        });
+
+        listEl.appendChild(box);
+      });
+    }
+
+    function renderAdminPendingList() {
+      const listEl = document.getElementById('adminPendingList');
+      if (!listEl) return;
+      const pending = items.filter(i => !i.deleted && i.usedBy);
+      updateAdminPendingIndicators();
+      if (pending.length === 0) {
+        listEl.innerHTML = '<div class="text-center py-10 text-xs text-slate-400 border border-dashed border-slate-800 rounded-2xl">目前沒有任何成員回報已使用的條碼</div>';
+        return;
+      }
+      listEl.innerHTML = '';
+      pending.forEach(it => {
+        const row = document.createElement('div');
+        row.className = 'p-3.5 rounded-2xl bg-slate-800/80 border border-amber-500/40 flex items-center justify-between gap-3';
+        row.innerHTML = `
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-300 text-[10px] font-bold">${escapeHtml(it.category || '未分類')}</span>
+              <span class="text-sm font-bold text-white truncate">${escapeHtml(it.title || '未命名條碼')}</span>
+              ${it.amount ? `<span class="text-xs font-bold text-emerald-300">${escapeHtml(formatAmountDisplay(it.amount))}</span>` : ''}
+            </div>
+            <div class="text-xs text-amber-300 mt-1 font-semibold">
+              回報人：${escapeHtml(it.usedBy)}（${escapeHtml(formatUsedAtShort(it.usedAt))}）
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-p-approve="true" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">✓ 丟垃圾桶</button>
+            <button type="button" data-p-reject="true" class="px-2.5 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold">駁回</button>
+          </div>
+        `;
+        row.querySelector('[data-p-approve="true"]').addEventListener('click', () => approveMemberUsedCard(it.id));
+        row.querySelector('[data-p-reject="true"]').addEventListener('click', () => rejectMemberUsedCard(it.id));
+        listEl.appendChild(row);
+      });
     }
 
     function openFullscreen(index) {
@@ -1286,6 +1796,14 @@
       expEl.className = `text-xs font-bold text-center mb-1 ${expInfo.fsClass}`;
 
       document.getElementById('fsNote').textContent = item.note || '';
+      const fsDelLbl = document.getElementById('fsDeleteBtnLabel');
+      if (fsDelLbl) {
+        if (currentUser && !isAdminUser()) {
+          fsDelLbl.textContent = item.usedBy ? '取消用完回報' : '已使用完畢';
+        } else {
+          fsDelLbl.textContent = item.deleted ? '永久清除' : '用完刪除';
+        }
+      }
 
       document.getElementById('fsPrevBtn').disabled = fullscreenIndex <= 0;
       document.getElementById('fsNextBtn').disabled = fullscreenIndex >= fullscreenList.length - 1;
@@ -1337,6 +1855,11 @@
     function deleteCurrentFullscreenCard() {
       const item = fullscreenList[fullscreenIndex];
       if (!item) return;
+      if (currentUser && !isAdminUser()) {
+        closeFullscreen();
+        memberReportUsed(item.id, !Boolean(item.usedBy));
+        return;
+      }
       const isAlreadyTrash = Boolean(item.deleted);
       showConfirmDialog(
         isAlreadyTrash ? '永久清除' : '用完丟入垃圾桶',
