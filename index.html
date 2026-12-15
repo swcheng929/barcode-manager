@@ -401,6 +401,24 @@
     </div>
   </div>
 
+  <!-- 自製資料夾順序調整視窗 -->
+  <div id="catSortModal" class="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-5 shadow-2xl flex flex-col max-h-[85dvh] overflow-hidden space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
+        <div>
+          <h4 class="text-base font-bold text-white flex items-center gap-1.5">⇅ 調整資料夾顯示順序</h4>
+          <p class="text-[11px] text-slate-400 mt-0.5">由上到下即為首頁資料夾列「由左到右」的顯示順序</p>
+        </div>
+        <button type="button" onclick="closeCatSortModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">✕</button>
+      </div>
+      <div id="catSortList" class="overflow-y-auto space-y-2 pr-1 flex-1"></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-800 shrink-0">
+        <button type="button" onclick="closeCatSortModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold">取消</button>
+        <button type="button" onclick="saveCatSortOrder()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow">儲存順序</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 管理者專用：成員權限與核銷審核視窗 -->
   <div id="adminPermModal" class="fixed inset-0 z-[10000] bg-black/85 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-xl w-full p-4 sm:p-5 shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden">
@@ -925,6 +943,70 @@
       setTimeout(() => { input.focus(); input.select(); }, 50);
     }
 
+    let tempSortedCats = [];
+
+    function openCatSortModal() {
+      tempSortedCats = [...categories];
+      renderCatSortList();
+      document.getElementById('catSortModal').classList.remove('hidden');
+    }
+
+    function closeCatSortModal() {
+      document.getElementById('catSortModal').classList.add('hidden');
+    }
+
+    function moveCatSortItem(idx, delta) {
+      const targetIdx = idx + delta;
+      if (targetIdx < 0 || targetIdx >= tempSortedCats.length) return;
+      const moved = tempSortedCats.splice(idx, 1)[0];
+      tempSortedCats.splice(targetIdx, 0, moved);
+      renderCatSortList();
+    }
+
+    function moveCatSortToFirst(idx) {
+      if (idx <= 0 || idx >= tempSortedCats.length) return;
+      const moved = tempSortedCats.splice(idx, 1)[0];
+      tempSortedCats.unshift(moved);
+      renderCatSortList();
+    }
+
+    function renderCatSortList() {
+      const listEl = document.getElementById('catSortList');
+      if (!listEl) return;
+      listEl.innerHTML = '';
+      tempSortedCats.forEach((cat, idx) => {
+        const count = items.filter(i => !i.deleted && i.category === cat).length;
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-800/80 border border-slate-700/80';
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-6 h-6 rounded-lg ${idx === 0 ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300'} text-xs font-black flex items-center justify-center shrink-0">${idx + 1}</span>
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-white truncate">${escapeHtml(cat)}</div>
+              <div class="text-[11px] text-slate-400">${idx === 0 ? '最左側預設顯示 · ' : ''}共 ${count} 張條碼</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" data-act="top" ${idx === 0 ? 'disabled' : ''} class="px-2 py-1.5 rounded-lg bg-slate-700 hover:bg-blue-600 disabled:opacity-30 text-slate-200 hover:text-white text-xs font-bold transition" title="移到最左邊（第1個）">置頂</button>
+            <button type="button" data-act="up" ${idx === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-30 text-white text-sm font-bold flex items-center justify-center transition" title="往左移一格">↑</button>
+            <button type="button" data-act="down" ${idx === tempSortedCats.length - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-30 text-white text-sm font-bold flex items-center justify-center transition" title="往右移一格">↓</button>
+          </div>
+        `;
+        row.querySelector('[data-act="top"]').addEventListener('click', () => moveCatSortToFirst(idx));
+        row.querySelector('[data-act="up"]').addEventListener('click', () => moveCatSortItem(idx, -1));
+        row.querySelector('[data-act="down"]').addEventListener('click', () => moveCatSortItem(idx, 1));
+        listEl.appendChild(row);
+      });
+    }
+
+    function saveCatSortOrder() {
+      categories = [...tempSortedCats];
+      saveAll();
+      closeCatSortModal();
+      renderCategories();
+      renderCards();
+    }
+
     function closeCatModal() {
       document.getElementById('catModal').classList.add('hidden');
     }
@@ -1021,9 +1103,9 @@
       bar.innerHTML = '';
       const admin = !currentUser || isAdminUser();
 
-      categories.forEach((cat, idx) => {
+      categories.forEach((cat) => {
         const active = cat === currentCategory;
-        const isDefault = idx < 2;
+        const isDefault = DEFAULT_CATS.includes(cat);
         const wrap = document.createElement('div');
         wrap.className = `shrink-0 flex items-center rounded-xl text-xs font-bold transition ${
           active ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -1050,7 +1132,7 @@
           const editBtn = document.createElement('button');
           editBtn.type = 'button';
           editBtn.className = `pr-2 py-2 opacity-75 hover:opacity-100 ${isDefault ? 'pr-3' : ''}`;
-          editBtn.title = '修改目錄名稱';
+          editBtn.title = '資料夾設定';
           editBtn.innerHTML = '✎';
           editBtn.onclick = (e) => {
             e.stopPropagation();
@@ -1082,6 +1164,16 @@
         addCatBtn.textContent = '+ 新增目錄';
         addCatBtn.onclick = openAddCategoryModal;
         bar.appendChild(addCatBtn);
+
+        if (categories.length > 1) {
+          const sortCatBtn = document.createElement('button');
+          sortCatBtn.type = 'button';
+          sortCatBtn.className = 'shrink-0 px-3 py-2 rounded-xl bg-slate-800/90 border border-slate-700/80 hover:border-sky-400 text-sky-300 text-xs font-bold transition flex items-center gap-1';
+          sortCatBtn.title = '手動調整資料夾左右順序';
+          sortCatBtn.textContent = '⇅ 排序';
+          sortCatBtn.onclick = openCatSortModal;
+          bar.appendChild(sortCatBtn);
+        }
 
         const trashCount = items.filter(i => i.deleted).length;
         const isTrashActive = currentCategory === '__TRASH__';
