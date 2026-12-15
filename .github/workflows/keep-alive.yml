@@ -71,4 +71,78 @@ jobs:
               raw_cats = row.get("categories") or []
 
               clean_cats = [c for c in raw_cats if not (isinstance(c, str) and c.startswith("__alert_meta__:"))]
-              meta_entry =
+              meta_entry = None
+              for c in raw_cats:
+                  if isinstance(c, str) and c.startswith("__alert_meta__:"):
+                      meta_entry = c
+                      break
+
+              notified_map = {}
+              if meta_entry:
+                  try:
+                      notified_map = json.loads(meta_entry.split(":", 1)[1])
+                  except Exception:
+                      notified_map = {}
+
+              active_keys = set()
+              row_changed = False
+
+              for item in items:
+                  # 已丟入垃圾桶或已由成員標註用完的條碼直接跳過，不列入提醒
+                  if item.get("deleted") or (item.get("usedBy") or "").strip():
+                      continue
+
+                  exp_str = (item.get("expiryDate") or item.get("expiry_date") or "").strip()
+                  if not exp_str:
+                      continue
+                  try:
+                      exp_date = datetime.strptime(exp_str[:10], "%Y-%m-%d").date()
+                  except ValueError:
+                      continue
+
+                  days_left = (exp_date - today).days
+                  if days_left < 0 or days_left > 28:
+                      continue
+
+                  item_id = str(item.get("id") or f"{item.get('title','')}_{exp_str}")
+                  item_key = f"{item_id}|{exp_str[:10]}"
+                  active_keys.add(item_key)
+
+                  prev_record = notified_map.get(item_key)
+                  if prev_record is None:
+                      trigger_reason = "🆕 新加入 / 首次進入28天內"
+                      has_new_trigger = True
+                      notified_map[item_key] = {"last_days": days_left, "date": today_str}
+                      row_changed = True
+                  elif days_left in MILESTONES and prev_record.get("last_days") != days_left:
+                      trigger_reason = "🔔 到期里程碑提醒"
+                      has_new_trigger = True
+                      notified_map[item_key] = {"last_days": days_left, "date": today_str}
+                      row_changed = True
+                  else:
+                      trigger_reason = "📋 28天內待用清單"
+
+                  within_28_items.append({
+                      "days_left": days_left,
+                      "reason": trigger_reason,
+                      "category": item.get("category") or "未分類",
+                      "title": item.get("title") or "未命名條碼",
+                      "amount": item.get("amount") or "-",
+                      "expiry": exp_str[:10].replace("-", "/"),
+                      "code": item.get("code") or ""
+                  })
+
+              pruned_map = {k: v for k, v in notified_map.items() if k in active_keys}
+              if len(pruned_map) != len(notified_map):
+                  row_changed = True
+
+              if row_changed and uid and not is_manual_test:
+                  updated_cats = list(clean_cats)
+                  if pruned_map:
+                      updated_cats.append("__alert_meta__:" + json.dumps(pruned_map, separators=(",", ":")))
+                  sb_request("PATCH", f"/rest/v1/barcode_vault?user_id=eq.{uid}", {"categories": updated_cats})
+
+          within_28_items.sort(key=lambda x: (x["days_left"], x["category"], x["title"]))
+          print(f"Total active items within 28 days: {len(within_28_items)} | New trigger: {has_new_trigger}")
+
+          should_send = is
