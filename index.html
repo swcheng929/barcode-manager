@@ -1392,24 +1392,7 @@
           qrContainerEl.innerHTML = '';
           const qrSize = Math.min(230, Math.max(108, Math.round(height * 1.95)));
 
-          if (qrImageDataUrl) {
-            const img = document.createElement('img');
-            img.src = qrImageDataUrl;
-            img.alt = code || 'QR Code';
-            img.style.width = qrSize + 'px';
-            img.style.height = qrSize + 'px';
-            img.style.objectFit = 'contain';
-            img.style.imageRendering = 'pixelated';
-            trimDataUrlTopBottom(qrImageDataUrl, (cleanUrl) => { if (img.src !== cleanUrl) img.src = cleanUrl; });
-            qrContainerEl.appendChild(img);
-            if (code) {
-              const textTag = document.createElement('div');
-              textTag.className = 'text-[11px] font-mono text-slate-700 mt-1.5 break-all';
-              textTag.textContent = code;
-              qrContainerEl.appendChild(textTag);
-            }
-            return;
-          }
+          // QR Code 一律使用高解析純向量 QRCode.js 繪製，上下左右零多餘白邊
 
           if (typeof window.QRCode === 'function') {
             try {
@@ -2270,12 +2253,17 @@
           rotSvg.style.height = rotThickness + 'px';
         }
       } else {
-        // 正常方向：移除 max-w-md 限制並縮小左右邊距，讓條碼直接撐滿整個手機螢幕寬度
+        // 正常方向：雙條碼採上下 1:1 均分高度且第一段、第二段條碼視覺高度一致；單條碼撐滿螢幕寬度
         const allowFsCopy = isCategoryCopyEnabled(item.category);
+        const availFsH = Math.max(320, window.innerHeight - 235);
+        const dualVisualH = Math.max(115, Math.min(165, Math.floor((availFsH - 110) / 2)));
+        const boxFlexClass = hasTwo ? 'flex-1 flex flex-col justify-between' : '';
+        const bodyWrapClass = hasTwo ? 'flex-1 flex flex-col items-center justify-center w-full' : 'w-full';
+
         container.innerHTML = `
-          <div class="w-full px-1.5 py-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative select-none" oncopy="return false" oncut="return false">
+          <div class="w-full ${boxFlexClass} px-1.5 py-2.5 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative select-none" oncopy="return false" oncut="return false">
             ${(hasTwo || allowFsCopy) ? `
-            <div class="flex items-center justify-between px-1.5 mb-1.5">
+            <div class="w-full flex items-center justify-between px-1.5 mb-1 shrink-0">
               <span class="text-xs font-extrabold text-blue-600">${hasTwo ? '① 第一段條碼' : ''}</span>
               ${allowFsCopy ? `
               <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code, '${hasTwo ? '第一段' : '條碼'}', fullscreenList[fullscreenIndex].category)" class="px-3 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
@@ -2283,12 +2271,14 @@
                 複製條碼號碼
               </button>` : ''}
             </div>` : ''}
-            <svg id="fs-svg1" class="barcode-svg w-full"></svg>
-            <div id="fs-qr1" class="hidden qr-box w-full"></div>
+            <div class="${bodyWrapClass}">
+              <svg id="fs-svg1" class="barcode-svg w-full"></svg>
+              <div id="fs-qr1" class="hidden qr-box w-full"></div>
+            </div>
           </div>
           ${hasTwo ? `
-            <div class="w-full px-1.5 py-3 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative select-none" oncopy="return false" oncut="return false">
-              <div class="flex items-center justify-between px-1.5 mb-1.5">
+            <div class="w-full ${boxFlexClass} px-1.5 py-2.5 rounded-2xl border border-slate-200 bg-white shadow-sm text-center relative select-none" oncopy="return false" oncut="return false">
+              <div class="w-full flex items-center justify-between px-1.5 mb-1 shrink-0">
                 <span class="text-xs font-extrabold text-amber-600">② 第二段條碼</span>
                 ${allowFsCopy ? `
                 <button type="button" onclick="copyCodeText(fullscreenList[fullscreenIndex].code2, '第二段', fullscreenList[fullscreenIndex].category)" class="px-3 py-1.5 rounded-xl bg-amber-600 active:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
@@ -2296,32 +2286,29 @@
                   複製第二段號碼
                 </button>` : ''}
               </div>
-              <svg id="fs-svg2" class="barcode-svg w-full"></svg>
-              <div id="fs-qr2" class="hidden qr-box w-full"></div>
+              <div class="${bodyWrapClass}">
+                <svg id="fs-svg2" class="barcode-svg w-full"></svg>
+                <div id="fs-qr2" class="hidden qr-box w-full"></div>
+              </div>
             </div>
           ` : ''}
         `;
 
-        const barHeight = hasTwo ? 86 : 120;
-        drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), barHeight, 2.5, item.qrImage || '');
+        const barHeight = hasTwo ? Math.max(82, dualVisualH - 26) : 120;
+        drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), barHeight, 2.5, '');
         if (hasTwo) {
-          drawBarcodeToElements(item.code2, item.format2, document.getElementById('fs-svg2'), document.getElementById('fs-qr2'), barHeight, 2.5, item.qrImage2 || '');
+          drawBarcodeToElements(item.code2, item.format2, document.getElementById('fs-svg2'), document.getElementById('fs-qr2'), barHeight, 2.5, '');
         }
-        // 讓全螢幕一維條碼水平撐滿卡片寬度
+        // 雙條碼時強制第一段與第二段一維條碼使用完全相同的固定高度（dualVisualH），避免短條碼等比放大後過高、長條碼過矮
         ['fs-svg1', 'fs-svg2'].forEach(svgId => {
           const s = document.getElementById(svgId);
           if (s && !s.classList.contains('hidden')) {
             s.style.width = '100%';
-            s.style.height = 'auto';
-          }
-        });
-        ['fs-qr1', 'fs-qr2'].forEach((qrId, i) => {
-          const fmt = i === 0 ? item.format : item.format2;
-          if (fmt !== 'QR') {
-            const im = document.querySelector(`#${qrId} img`);
-            if (im) {
-              im.style.width = '100%';
-              im.style.maxHeight = (barHeight + 24) + 'px';
+            if (hasTwo) {
+              s.setAttribute('preserveAspectRatio', 'none');
+              s.style.height = dualVisualH + 'px';
+            } else {
+              s.style.height = 'auto';
             }
           }
         });
@@ -2754,7 +2741,7 @@
             rawCandidates.push({
               value: qr.data.trim(),
               format: 'QR',
-              qrImage: croppedQrUrl,
+              qrImage: '',
               y: sy + topY,
               bottomY: sy + bottomY,
               h: bottomY - topY,
