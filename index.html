@@ -1435,30 +1435,7 @@
           qrContainerEl.appendChild(fallbackDiv);
         }
       } else {
-        // 若有從原圖精準裁切並銳化的原始一維條碼圖，直接顯示原圖（線條粗細、壓縮模式 100% 與原圖一模一樣！）
-        if (qrImageDataUrl && qrContainerEl) {
-          if (svgEl) svgEl.classList.add('hidden');
-          qrContainerEl.classList.remove('hidden');
-          qrContainerEl.innerHTML = '';
-          const img = document.createElement('img');
-          img.src = qrImageDataUrl;
-          trimDataUrlTopBottom(qrImageDataUrl, (cleanUrl) => { if (img.src !== cleanUrl) img.src = cleanUrl; });
-          img.alt = code || 'Barcode';
-          img.style.maxHeight = Math.max(62, Math.round(height * 1.15)) + 'px';
-          img.style.maxWidth = '100%';
-          img.style.width = 'auto';
-          img.style.height = 'auto';
-          img.style.objectFit = 'contain';
-          img.style.imageRendering = 'pixelated';
-          qrContainerEl.appendChild(img);
-          if (code) {
-            const textTag = document.createElement('div');
-            textTag.className = 'text-xs font-mono font-bold text-slate-900 mt-1 tracking-wider';
-            textTag.textContent = code;
-            qrContainerEl.appendChild(textTag);
-          }
-          return;
-        }
+        // 一維條碼一律使用高解析向量 JsBarcode 繪製，確保上下無多餘留白且與第一段條碼完全對齊
         if (qrContainerEl) qrContainerEl.classList.add('hidden');
         if (svgEl) {
           svgEl.classList.remove('hidden');
@@ -3138,7 +3115,7 @@
                     rawCandidates.push({
                       value: val128,
                       format: 'CODE128',
-                      qrImage: croppedCache[val128] || '',
+                      qrImage: '',
                       y: y / scale,
                       bottomY: (y + 30) / scale,
                       h: 40,
@@ -3154,7 +3131,7 @@
                     rawCandidates.push({
                       value: val39,
                       format: 'CODE39',
-                      qrImage: croppedCache[val39] || '',
+                      qrImage: '',
                       y: y / scale,
                       bottomY: (y + 30) / scale,
                       h: 40,
