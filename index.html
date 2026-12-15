@@ -175,9 +175,6 @@
         <div class="flex items-center justify-center gap-2 flex-wrap mb-0.5">
           <h2 id="fsTitle" class="text-xl font-black text-slate-900 text-center"></h2>
           <span id="fsAmountBadge" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-sm font-black"></span>
-          <button type="button" id="fsRotateToggleBtn" onclick="toggleFullscreenRotate()" class="px-2.5 py-1 rounded-lg bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-bold">
-            🔄 切換直/橫向
-          </button>
         </div>
         <div id="fsExpiryLabel" class="text-xs font-bold text-slate-500 text-center"></div>
         <p id="fsNote" class="text-xs text-slate-500 text-center mt-0.5"></p>
@@ -2016,11 +2013,6 @@
 
       const hasTwo = Boolean(item.code2 && item.code2.trim());
       const isRotated = fsManualRotateOverride !== null ? fsManualRotateOverride : shouldAutoRotateBarcode(item);
-      const rotBtn = document.getElementById('fsRotateToggleBtn');
-      if (rotBtn) {
-        rotBtn.classList.toggle('hidden', hasTwo || String(item.format || '').toUpperCase() === 'QR');
-        rotBtn.textContent = isRotated ? '🔄 切回橫置' : '🔄 旋轉90°放大';
-      }
 
       const container = document.getElementById('fsBarcodesContainer');
 
@@ -2177,12 +2169,49 @@
     }
 
     let touchStartX = 0;
+    let touchStartY = 0;
+    let lastTouchTapTime = 0;
     const swipeArea = document.getElementById('fsSwipeArea');
-    swipeArea.addEventListener('touchstart', e => { touchStartX = e.changedTouches[0].screenX; }, { passive: true });
+
+    function canRotateCurrentFullscreenItem() {
+      const item = fullscreenList[fullscreenIndex];
+      if (!item) return false;
+      const hasTwo = Boolean(item.code2 && item.code2.trim());
+      if (hasTwo) return false;
+      const fmt = String(item.format || 'CODE128').toUpperCase();
+      return fmt !== 'QR';
+    }
+
+    swipeArea.addEventListener('touchstart', e => {
+      touchStartX = e.changedTouches[0].screenX;
+      touchStartY = e.changedTouches[0].screenY;
+    }, { passive: true });
+
     swipeArea.addEventListener('touchend', e => {
       const dx = e.changedTouches[0].screenX - touchStartX;
-      if (Math.abs(dx) > 55) navigateFullscreen(dx < 0 ? 1 : -1);
+      const dy = e.changedTouches[0].screenY - touchStartY;
+      if (Math.abs(dx) > 55) {
+        navigateFullscreen(dx < 0 ? 1 : -1);
+        return;
+      }
+      // 單指輕觸螢幕（非滑動、且未點到按鈕）即切換 90° 旋轉
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+        if (e.target && e.target.closest('button')) return;
+        lastTouchTapTime = Date.now();
+        if (canRotateCurrentFullscreenItem()) {
+          toggleFullscreenRotate();
+        }
+      }
     }, { passive: true });
+
+    // 支援電腦滑鼠或部分瀏覽器點擊事件（避免與 touchend 重複觸發）
+    swipeArea.addEventListener('click', e => {
+      if (Date.now() - lastTouchTapTime < 450) return;
+      if (e.target && e.target.closest('button')) return;
+      if (canRotateCurrentFullscreenItem()) {
+        toggleFullscreenRotate();
+      }
+    });
 
     function populateCategorySelect(selected) {
       const sel = document.getElementById('inputCategory');
