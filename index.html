@@ -293,9 +293,9 @@
       <div id="cloudLoggedInBox" class="hidden space-y-3 bg-emerald-950/30 p-3.5 rounded-2xl border border-emerald-500/30">
         <div class="text-xs text-emerald-300 font-bold">✅ 已連線並登入雲端帳號</div>
         <div id="cloudUserEmail" class="text-xs font-mono text-slate-200 break-all"></div>
-        <div class="grid grid-cols-2 gap-2 pt-1">
+        <div id="adminCloudSyncBtns" class="grid grid-cols-2 gap-2 pt-1">
           <button type="button" id="cloudPushBtn" onclick="pushToCloud(true)" class="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">⬆ 上傳覆蓋雲端</button>
-          <button type="button" onclick="pullFromCloud(true)" class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">⬇ 從雲端下載還原</button>
+          <button type="button" id="cloudPullBtn" onclick="pullFromCloud(true)" class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">⬇ 從雲端下載還原</button>
         </div>
         <button type="button" onclick="signOutCloud()" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-rose-900/50 text-rose-300 text-xs font-semibold">登出雲端帳號</button>
       </div>
@@ -478,6 +478,11 @@
       return Boolean(currentUser && (currentUser.email || '').trim().toLowerCase() === ADMIN_EMAIL);
     }
 
+    function isProtectedCarrierItem(item) {
+      const cat = String((item && item.category) || '').trim();
+      return cat === '發票載具條碼' || cat.includes('發票載具');
+    }
+
     function applyRoleUI() {
       const admin = isAdminUser();
       const isLoggedIn = Boolean(currentUser);
@@ -545,6 +550,8 @@
         document.getElementById('cloudUserEmail').textContent = isAdminUser()
           ? `${currentUser.email}（👑 管理者）`
           : (memberNickname ? `${memberNickname} (${currentUser.email})` : currentUser.email);
+        const adminCloudSyncBtns = document.getElementById('adminCloudSyncBtns');
+        if (adminCloudSyncBtns) adminCloudSyncBtns.classList.toggle('hidden', !isAdminUser());
         if (cloudPushBtn) cloudPushBtn.classList.toggle('hidden', !isAdminUser());
       } else {
         badge.textContent = sbClient ? '☁️ 點此登入同步' : '☁️ 設定雲端';
@@ -1295,7 +1302,8 @@
             <button type="button" data-act="del" class="p-1.5 rounded-lg hover:bg-slate-800 text-rose-400 hover:text-rose-300" title="丟入垃圾桶">🗑</button>
           `;
         } else {
-          // 一般使用者極簡操作鈕：複製 + 我已使用（或取消回報）
+          // 一般使用者極簡操作鈕：複製 + 我已使用（發票載具條碼為永久共用條碼，不顯示刪除/回報按鈕）
+          const isProtected = isProtectedCarrierItem(item);
           actionsHtml = `
             <button type="button" data-act="copy1" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 transition">
               <span>${hasTwo ? '複製1' : '複製'}</span>
@@ -1304,9 +1312,11 @@
             <button type="button" data-act="copy2" class="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1 transition">
               <span>複製2</span>
             </button>` : ''}
-            ${isReportedUsed
-              ? `<button type="button" data-act="unreportUsed" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-bold transition">↩ 取消回報</button>`
-              : `<button type="button" data-act="reportUsed" class="px-2.5 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-300 text-xs font-bold transition">✓ 我已使用</button>`
+            ${isProtected
+              ? `<span class="px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 text-[11px] font-semibold">共用載具</span>`
+              : (isReportedUsed
+                  ? `<button type="button" data-act="unreportUsed" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-bold transition">↩ 取消回報</button>`
+                  : `<button type="button" data-act="reportUsed" class="px-2.5 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-300 text-xs font-bold transition">✓ 我已使用</button>`)
             }
           `;
         }
@@ -1469,7 +1479,7 @@
     async function memberReportUsed(id, isUsed = true) {
       if (!sbClient || !currentUser) return;
       const target = items.find(i => i.id === id);
-      if (!target) return;
+      if (!target || isProtectedCarrierItem(target)) return;
       const confirmTitle = isUsed ? '回報已使用完畢' : '取消已使用回報';
       const confirmMsg = isUsed
         ? `確定要標註「${target.title || '此條碼'}」已使用完畢並通知管理員刪除嗎？`
@@ -1796,11 +1806,17 @@
       expEl.className = `text-xs font-bold text-center mb-1 ${expInfo.fsClass}`;
 
       document.getElementById('fsNote').textContent = item.note || '';
+      const fsDelBtn = document.getElementById('fsDeleteBtn');
       const fsDelLbl = document.getElementById('fsDeleteBtnLabel');
-      if (fsDelLbl) {
-        if (currentUser && !isAdminUser()) {
+      if (currentUser && !isAdminUser()) {
+        const isProtected = isProtectedCarrierItem(item);
+        if (fsDelBtn) fsDelBtn.classList.toggle('hidden', isProtected);
+        if (fsDelLbl && !isProtected) {
           fsDelLbl.textContent = item.usedBy ? '取消用完回報' : '已使用完畢';
-        } else {
+        }
+      } else {
+        if (fsDelBtn) fsDelBtn.classList.remove('hidden');
+        if (fsDelLbl) {
           fsDelLbl.textContent = item.deleted ? '永久清除' : '用完刪除';
         }
       }
@@ -1856,6 +1872,7 @@
       const item = fullscreenList[fullscreenIndex];
       if (!item) return;
       if (currentUser && !isAdminUser()) {
+        if (isProtectedCarrierItem(item)) return;
         closeFullscreen();
         memberReportUsed(item.id, !Boolean(item.usedBy));
         return;
