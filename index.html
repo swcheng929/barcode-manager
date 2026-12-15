@@ -1048,26 +1048,15 @@
 
     function deleteCategory(catName) {
       const count = items.filter(i => !i.deleted && i.category === catName).length;
-      const fallback = categories.find(c => c !== catName) || DEFAULT_CATS[0];
       if (count > 0) {
         showConfirmDialog(
           '刪除目錄',
-          `「${catName}」內還有 ${count} 筆條碼，要如何處理？`,
+          `「${catName}」內還有 ${count} 筆條碼，確定要刪除目錄並連同條碼丟入垃圾桶嗎？`,
           [
-            { label: '取消', className: 'px-3.5 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold' },
-            {
-              label: `移至「${fallback}」`,
-              className: 'px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold',
-              onClick: () => {
-                items = items.map(i => (i.category === catName ? { ...i, category: fallback } : i));
-                categories = categories.filter(c => c !== catName); setCategorySumEnabled(catName, false); setCategoryCopyEnabled(catName, false);
-                if (currentCategory === catName) currentCategory = categories[0];
-                saveAll(); renderCategories(); renderCards();
-              }
-            },
+            { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold' },
             {
               label: '連同條碼丟入垃圾桶',
-              className: 'px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold',
+              className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
               onClick: () => {
                 const nowIso = new Date().toISOString();
                 items = items.map(i => (i.category === catName && !i.deleted ? { ...i, deleted: true, deletedAt: nowIso } : i));
