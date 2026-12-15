@@ -23,7 +23,8 @@
       background: #ffffff; color: #000000; display: flex; flex-direction: column; justify-content: space-between;
     }
     svg.barcode-svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
-    .qr-box img, .qr-box canvas { margin: 0 auto; display: block; }
+    svg.barcode-svg.hidden, .qr-box.hidden { display: none !important; }
+    .qr-box img { margin: 0 auto; display: block; }
     .fs-rotated-wrap {
       display: flex;
       align-items: center;
