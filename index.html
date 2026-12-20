@@ -3141,7 +3141,30 @@
 
       const thresholds = [135, 160, 185];
       const stepY = Math.max(3, Math.floor(dh / 140));
-      const croppedCache = {};
+      const hitMap = new Map();
+
+      const recordHit = (val, fmt, src, yOrig) => {
+        const key = `${fmt}|${val}`;
+        if (!hitMap.has(key)) {
+          hitMap.set(key, {
+            value: val,
+            format: fmt,
+            qrImage: '',
+            y: yOrig,
+            bottomY: yOrig + 30 / scale,
+            h: 40,
+            source: src,
+            hits: 1,
+            ySum: yOrig
+          });
+        } else {
+          const rec = hitMap.get(key);
+          rec.hits += 1;
+          rec.ySum += yOrig;
+          rec.y = rec.ySum / rec.hits;
+          rec.bottomY = Math.max(rec.bottomY, yOrig + 30 / scale);
+        }
+      };
 
       for (let y = 10; y < dh - 10; y += stepY) {
         const rowOffset = y * dw * 4;
@@ -3175,38 +3198,14 @@
                 const seg = runs.slice(i + 1, endIdx);
                 if (seg[0][0] === 1 && seg[seg.length - 1][0] === 1) {
                   const widths = seg.map(s => s[1]);
-                  const segX1 = seg[0][2];
-                  const segX2 = seg[seg.length - 1][3];
                   const val128 = decodeCode128Runs(widths);
                   if (val128) {
-                    if (!croppedCache[val128]) {
-                      croppedCache[val128] = crop1DBarcodeFromCanvas(canvas, segX1, segX2, y, th);
-                    }
-                    rawCandidates.push({
-                      value: val128,
-                      format: 'CODE128',
-                      qrImage: '',
-                      y: y / scale,
-                      bottomY: (y + 30) / scale,
-                      h: 40,
-                      source: 'builtin-128'
-                    });
+                    recordHit(val128, 'CODE128', 'builtin-128', y / scale);
                     break;
                   }
                   const val39 = decodeCode39Runs(widths);
                   if (val39) {
-                    if (!croppedCache[val39]) {
-                      croppedCache[val39] = crop1DBarcodeFromCanvas(canvas, segX1, segX2, y, th);
-                    }
-                    rawCandidates.push({
-                      value: val39,
-                      format: 'CODE39',
-                      qrImage: '',
-                      y: y / scale,
-                      bottomY: (y + 30) / scale,
-                      h: 40,
-                      source: 'builtin-39'
-                    });
+                    recordHit(val39, 'CODE39', 'builtin-39', y / scale);
                     break;
                   }
                 }
@@ -3216,24 +3215,38 @@
           }
         }
       }
+
+      for (const rec of hitMap.values()) {
+        rawCandidates.push(rec);
+      }
     }
 
     async function detectBarcodesSmart(drawable) {
       const rawCandidates = [];
 
-      // 第零階段：內建抗鋸齒補償像素級一維條碼掃描（直接解碼 CODE 128 與 CODE 39）
+      // 第零階段：內建抗鋸齒補償像素級一維條碼掃描（優先執行嚴格校驗的 CODE 128 與 CODE 39）
       try {
         scanPixelsFor1DBarcodes(drawable, rawCandidates);
       } catch (e) {}
 
-      // 第一階段：全圖掃描（同時抓取 QR Code 與其精確座標）
+      const builtin1D = deduplicateAndFilter(
+        rawCandidates.filter(c => c.format !== 'QR' && (c.source === 'builtin-128' || c.source === 'builtin-39')),
+        drawable.height
+      );
+      const hasReliablePair1D = builtin1D.length >= 2 && builtin1D.every(c => (c.hits || 1) >= 2);
+
+      // 第一階段：全圖掃描（若第零階段已精準命中兩組以上高可信度一維條碼，僅補掃 QR Code，避免 ZXing/原生掃描器產生誤判片段）
       const fullConfigs = [
         { targetW: Math.min(1200, Math.max(850, drawable.width)), mode: 'normal' },
         { targetW: 1100, mode: 'threshold' }
       ];
       for (const cfg of fullConfigs) {
         const { canvas, ctx, scale, pad } = buildPaddedCanvas(drawable, 0, 0, drawable.width, drawable.height, cfg.targetW, cfg.mode, 72, 36);
-        await scanSingleCanvas(canvas, ctx, 0, scale, pad, rawCandidates, 'both');
+        await scanSingleCanvas(canvas, ctx, 0, scale, pad, rawCandidates, hasReliablePair1D ? 'qr' : 'both');
+      }
+
+      if (hasReliablePair1D) {
+        return deduplicateAndFilter(rawCandidates, drawable.height);
       }
 
       const afterFull = deduplicateAndFilter(rawCandidates, drawable.height);
@@ -3300,14 +3313,35 @@
       return deduplicateAndFilter(rawCandidates, drawable.height);
     }
 
+    function getCandidatePriority(cand) {
+      const src = String(cand.source || '');
+      if (cand.format === 'QR') {
+        if (src === 'jsqr') return 300;
+        if (src === 'native') return 200;
+        return 100;
+      }
+      if (src === 'builtin-128' || src === 'builtin-39') {
+        return 300 + Math.min(99, (cand.hits || 1) * 5);
+      }
+      if (src === 'native') return 200;
+      if (src === 'zxing-1d') return 100;
+      return 50;
+    }
+
     function deduplicateAndFilter(candidates, imgHeight) {
       if (!candidates.length) return [];
-      const sortedByLen = [...candidates].sort((a, b) => b.value.length - a.value.length);
+      // 依「來源可信度 + 命中次數」優先排序，其次才比長度，避免 ZXing/原生掃描器的誤判短片段蓋掉精準像素解碼結果
+      const sorted = [...candidates].sort((a, b) => {
+        const pDiff = getCandidatePriority(b) - getCandidatePriority(a);
+        if (pDiff !== 0) return pDiff;
+        return b.value.length - a.value.length;
+      });
       const filtered = [];
 
-      for (const cand of sortedByLen) {
+      for (const cand of sorted) {
         if (!cand.value) continue;
-        const existingSame = filtered.find(f => f.value === cand.value && (f.format === 'QR') === (cand.format === 'QR'));
+        const isQR = cand.format === 'QR';
+        const existingSame = filtered.find(f => f.value === cand.value && (f.format === 'QR') === isQR);
         if (existingSame) {
           if (!existingSame.qrImage && cand.qrImage) existingSame.qrImage = cand.qrImage;
           if (cand.bottomY && (!existingSame.bottomY || cand.bottomY > existingSame.bottomY)) {
@@ -3315,11 +3349,13 @@
           }
           continue;
         }
-        if (cand.format !== 'QR' && filtered.some(f => f.format !== 'QR' && f.value.includes(cand.value))) {
+        // 若已存在同為 1D 的更高優先級候選且包含此短字串，則視為殘缺片段直接捨棄
+        if (!isQR && filtered.some(f => f.format !== 'QR' && f.value.includes(cand.value))) {
           continue;
         }
+        // 若同一垂直區段（y 接近）已經有更高可信度的 1D 條碼，則捨棄低可信度候選，防止雙段 CODE 39 被誤判
         const yThreshold = Math.max(24, imgHeight * 0.06);
-        if (cand.format !== 'QR' && filtered.some(f => f.format !== 'QR' && Math.abs(f.y - cand.y) < yThreshold)) {
+        if (!isQR && filtered.some(f => f.format !== 'QR' && Math.abs(f.y - cand.y) < yThreshold)) {
           continue;
         }
         filtered.push(cand);
@@ -3334,7 +3370,7 @@
       });
     }
 
-    async function toggleCameraScanner() {
+        async function toggleCameraScanner() {
       const box = document.getElementById('cameraBox');
       if (!box.classList.contains('hidden')) {
         stopCameraScanner();
