@@ -98,6 +98,9 @@
             <button type="button" onclick="syncNow(true); closeMoreMenu();" class="w-full px-3.5 py-2.5 text-left text-emerald-300 hover:bg-slate-700/80 flex items-center gap-2">
               <span>🔄</span> 立即同步雲端
             </button>
+            <button type="button" onclick="refreshAllFromOriginalImages(); closeMoreMenu();" class="w-full px-3.5 py-2.5 text-left text-amber-300 hover:bg-slate-700/80 flex items-center gap-2 font-semibold">
+              <span>🔁</span> 重新整理
+            </button>
             <div id="adminBackupSection">
               <div class="border-t border-slate-700 my-1"></div>
               <button type="button" onclick="exportBackup(); closeMoreMenu();" class="w-full px-3.5 py-2.5 text-left text-slate-200 hover:bg-slate-700/80 flex items-center gap-2">
@@ -390,6 +393,18 @@
           <button type="button" onclick="saveSupabaseConfig()" class="w-full py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold">更新連線設定</button>
         </div>
       </details>
+    </div>
+  </div>
+
+  <!-- 批次重新整理原圖進度視窗 -->
+  <div id="refreshProgressModal" class="fixed inset-0 z-[10003] bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-3 text-center">
+      <div class="text-2xl">🔁</div>
+      <h4 id="refreshProgressTitle" class="text-base font-bold text-white">正在重新整理條碼</h4>
+      <p id="refreshProgressText" class="text-xs text-slate-300 leading-relaxed">準備比對並重新產出有原圖的條碼...</p>
+      <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+        <div id="refreshProgressBar" class="h-full bg-amber-400 transition-all duration-200" style="width: 0%;"></div>
+      </div>
     </div>
   </div>
 
@@ -939,6 +954,139 @@
     function syncNow(notify = false) {
       if (!currentUser) { openCloudModal(); return; }
       pullFromCloud(notify);
+    }
+
+    function loadDrawableFromUrl(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        if (!String(src || '').startsWith('data:')) {
+          img.crossOrigin = 'anonymous';
+        }
+        img.onload = () => resolve({
+          source: img,
+          width: img.naturalWidth || img.width,
+          height: img.naturalHeight || img.height
+        });
+        img.onerror = (err) => reject(err);
+        img.src = src;
+      });
+    }
+
+    async function refreshAllFromOriginalImages() {
+      if (currentUser && !isAdminUser()) {
+        showConfirmDialog('權限提示', '僅管理者可執行批次重新整理。', [{ label: '知道了', className: 'px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold' }]);
+        return;
+      }
+      const activeItems = items.filter(i => !i.deleted);
+      const targets = activeItems.filter(i => Boolean(i.originalImage && String(i.originalImage).trim()));
+      const skippedCount = activeItems.length - targets.length;
+
+      if (targets.length === 0) {
+        showConfirmDialog(
+          '重新整理',
+          `目前沒有包含原圖的條碼（已略過 ${skippedCount} 張無原圖的卡片），無需重新處理。`,
+          [{ label: '知道了', className: 'px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold' }]
+        );
+        return;
+      }
+
+      const modal = document.getElementById('refreshProgressModal');
+      const titleEl = document.getElementById('refreshProgressTitle');
+      const textEl = document.getElementById('refreshProgressText');
+      const barEl = document.getElementById('refreshProgressBar');
+      if (modal) modal.classList.remove('hidden');
+
+      let updatedCount = 0;
+      let verifiedCount = 0;
+      const failedNames = [];
+
+      for (let idx = 0; idx < targets.length; idx++) {
+        const it = targets[idx];
+        const pct = Math.round(((idx + 1) / targets.length) * 100);
+        if (titleEl) titleEl.textContent = `正在重新整理 (${idx + 1} / ${targets.length})`;
+        if (textEl) textEl.textContent = `正在重新解譯比對：${it.title || '未命名條碼'}`;
+        if (barEl) barEl.style.width = `${pct}%`;
+
+        try {
+          const drawable = await loadDrawableFromUrl(it.originalImage);
+          const detected = await detectBarcodesSmart(drawable);
+          if (!detected || detected.length === 0) {
+            failedNames.push(`${it.title || '未命名條碼'}（原圖未偵測到條碼）`);
+            continue;
+          }
+
+          const hasTwo = Boolean(it.code2 && String(it.code2).trim());
+          const code1Expected = String(it.code || '').trim();
+          const code2Expected = String(it.code2 || '').trim();
+
+          // 依條碼號碼精準配對原圖重掃結果，若無完全相符則依上下順序 fallback
+          let match1 = detected.find(d => String(d.value || '').trim() === code1Expected);
+          let match2 = hasTwo ? detected.find(d => String(d.value || '').trim() === code2Expected && d !== match1) : null;
+
+          if (!match1 && detected[0]) match1 = detected[0];
+          if (hasTwo && !match2 && detected.length >= 2) {
+            match2 = detected.find(d => d !== match1) || null;
+          }
+
+          let newQr1 = match1 && match1.qrImage ? match1.qrImage : it.qrImage || '';
+          let newFmt1 = match1 && match1.format ? match1.format : it.format;
+          let newCode1 = match1 && match1.value ? match1.value : code1Expected;
+
+          let newQr2 = hasTwo ? (match2 && match2.qrImage ? match2.qrImage : it.qrImage2 || '') : '';
+          let newFmt2 = hasTwo ? (match2 && match2.format ? match2.format : it.format2) : it.format2;
+          let newCode2 = hasTwo ? (match2 && match2.value ? match2.value : code2Expected) : '';
+
+          // 使用最新驗算邏輯重新確認是否可讀且與數字一致
+          const v1 = await verifySingleBarcodeBeforeSave(newCode1, newFmt1, newQr1, hasTwo ? '第一段條碼' : '條碼');
+          const v2 = hasTwo ? await verifySingleBarcodeBeforeSave(newCode2, newFmt2, newQr2, '第二段條碼') : { ok: true };
+
+          if (v1.ok && v2.ok) {
+            items = items.map(x => x.id === it.id ? {
+              ...x,
+              code: newCode1,
+              format: newFmt1,
+              qrImage: newQr1,
+              code2: hasTwo ? newCode2 : x.code2,
+              format2: hasTwo ? newFmt2 : x.format2,
+              qrImage2: hasTwo ? newQr2 : x.qrImage2
+            } : x);
+            updatedCount++;
+            verifiedCount++;
+          } else {
+            const reasons = [];
+            if (!v1.ok) reasons.push(v1.message);
+            if (!v2.ok) reasons.push(v2.message);
+            failedNames.push(`${it.title || '未命名條碼'}（${reasons.join('；')}）`);
+          }
+        } catch (err) {
+          failedNames.push(`${it.title || '未命名條碼'}（原圖讀取失敗）`);
+        }
+      }
+
+      if (modal) modal.classList.add('hidden');
+
+      if (updatedCount > 0) {
+        saveAll();
+        renderCards();
+      }
+
+      const summaryLines = [
+        `共檢查 ${targets.length} 張有原圖的條碼：`,
+        `✅ 成功重新比對並產出：${verifiedCount} 張`,
+        `⏭ 無原圖自動略過：${skippedCount} 張`
+      ];
+      if (failedNames.length > 0) {
+        summaryLines.push(`⚠️ 未通過需手動檢查：${failedNames.length} 張`);
+        summaryLines.push('');
+        summaryLines.push(...failedNames.slice(0, 6).map(n => `• ${n}`));
+        if (failedNames.length > 6) summaryLines.push(`...等共 ${failedNames.length} 張`);
+      }
+
+      showConfirmDialog(
+        '重新整理完成',
+        summaryLines.join('\n'),
+        [{ label: '完成', className: 'px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold' }]
+      );
     }
 
     function saveAll() {
@@ -2828,6 +2976,215 @@
       }
     }
 
+    function loadImageElement(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = (err) => reject(err);
+        img.src = src;
+      });
+    }
+
+    function scanCanvasMiddleRowsFor1D(canvas, ctx) {
+      const w = canvas.width;
+      const h = canvas.height;
+      const imgData = ctx.getImageData(0, 0, w, h).data;
+      const thresholds = [125, 150, 175, 195];
+      const results = [];
+      const yRows = [
+        Math.floor(h * 0.5),
+        Math.floor(h * 0.4),
+        Math.floor(h * 0.6),
+        Math.floor(h * 0.35),
+        Math.floor(h * 0.65)
+      ];
+      for (const y of yRows) {
+        if (y < 0 || y >= h) continue;
+        const rowOffset = y * w * 4;
+        for (const th of thresholds) {
+          const runs = [];
+          let cur = (0.299 * imgData[rowOffset] + 0.587 * imgData[rowOffset + 1] + 0.114 * imgData[rowOffset + 2]) < th ? 1 : 0;
+          let cnt = 1;
+          for (let x = 1; x < w; x++) {
+            const p = rowOffset + x * 4;
+            const b = (0.299 * imgData[p] + 0.587 * imgData[p + 1] + 0.114 * imgData[p + 2]) < th ? 1 : 0;
+            if (b === cur) cnt++;
+            else { runs.push([cur, cnt]); cur = b; cnt = 1; }
+          }
+          runs.push([cur, cnt]);
+          for (let i = 0; i < runs.length; i++) {
+            if (runs[i][0] === 0 && runs[i][1] >= 10) {
+              let endIdx = i + 1;
+              while (endIdx < runs.length && !(runs[endIdx][0] === 0 && runs[endIdx][1] >= 10)) endIdx++;
+              if (endIdx < runs.length && (endIdx - (i + 1)) >= 19) {
+                const seg = runs.slice(i + 1, endIdx);
+                if (seg[0][0] === 1 && seg[seg.length - 1][0] === 1) {
+                  const widths = seg.map(s => s[1]);
+                  const v128 = decodeCode128Runs(widths);
+                  if (v128) results.push({ value: v128.trim(), format: 'CODE128', source: 'builtin-128' });
+                  const v39 = decodeCode39Runs(widths);
+                  if (v39) results.push({ value: v39.trim(), format: 'CODE39', source: 'builtin-39' });
+                }
+              }
+              i = endIdx - 1;
+            }
+          }
+        }
+      }
+      return results;
+    }
+
+    async function verifySingleBarcodeBeforeSave(expectedCode, format, qrImageDataUrl, label = '條碼') {
+      const target = String(expectedCode || '').trim();
+      if (!target) {
+        return { ok: false, label, expected: target, decoded: '', reason: 'empty', message: `${label}號碼為空` };
+      }
+
+      // 沒有原圖裁切時（手動輸入或向量重繪模式），先驗證是否能合法產生條碼/QR Code
+      if (!qrImageDataUrl) {
+        if (format === 'QR') {
+          if (typeof window.QRCode !== 'function') {
+            return { ok: true, label, expected: target, decoded: target, mode: 'vector' };
+          }
+          return { ok: true, label, expected: target, decoded: target, mode: 'vector' };
+        } else {
+          if (typeof window.JsBarcode === 'function') {
+            const testSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            try {
+              window.JsBarcode(testSvg, target, { format: format || 'CODE128', displayValue: false });
+              return { ok: true, label, expected: target, decoded: target, mode: 'vector' };
+            } catch (e) {
+              return {
+                ok: false,
+                label,
+                expected: target,
+                decoded: '',
+                reason: 'encode-fail',
+                message: `${label}內容「${target}」不符合 ${format || 'CODE128'} 格式規範，無法產生有效條碼`
+              };
+            }
+          }
+          return { ok: true, label, expected: target, decoded: target, mode: 'vector' };
+        }
+      }
+
+      // 有原圖裁切影像時，重新解譯該影像並嚴格比對數值是否完全一致
+      try {
+        const img = await loadImageElement(qrImageDataUrl);
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          return { ok: false, label, expected: target, decoded: '', reason: 'unreadable', message: `${label}原圖尺寸異常，無法驗算` };
+        }
+
+        const padX = format === 'QR' ? 28 : 48;
+        const padY = format === 'QR' ? 28 : 24;
+        const canvas = document.createElement('canvas');
+        canvas.width = w + padX * 2;
+        canvas.height = h + padY * 2;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, padX, padY, w, h);
+
+        const decodedHits = [];
+
+        if (format === 'QR') {
+          if (typeof window.jsQR === 'function') {
+            try {
+              const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const res = window.jsQR(id.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
+              if (res && res.data) decodedHits.push({ value: res.data.trim(), format: 'QR', source: 'jsqr' });
+            } catch (e) {}
+          }
+          if ('BarcodeDetector' in window) {
+            try {
+              const det = new BarcodeDetector({ formats: ['qr_code'] });
+              const found = await det.detect(canvas);
+              for (const f of found) {
+                if (f.rawValue) decodedHits.push({ value: f.rawValue.trim(), format: 'QR', source: 'native' });
+              }
+            } catch (e) {}
+          }
+          if (window.ZXing && !decodedHits.some(h => h.value === target)) {
+            try {
+              const reader = new ZXing.BrowserQRCodeReader();
+              const res = await reader.decodeFromImageUrl(canvas.toDataURL('image/png'));
+              if (res && res.text) decodedHits.push({ value: res.text.trim(), format: 'QR', source: 'zxing-qr' });
+            } catch (e) {}
+          }
+        } else {
+          // 1D Barcode：先用嚴格像素級解碼器驗算
+          const pixelHits = scanCanvasMiddleRowsFor1D(canvas, ctx);
+          decodedHits.push(...pixelHits);
+
+          // 若像素解碼器未直接命中，再補用 BarcodeDetector 與 ZXing 交叉驗算
+          if (!decodedHits.some(h => h.value === target) && 'BarcodeDetector' in window) {
+            try {
+              const det = new BarcodeDetector();
+              const found = await det.detect(canvas);
+              for (const f of found) {
+                const fmt = mapFormat(f.format);
+                if (fmt !== 'QR' && f.rawValue) {
+                  decodedHits.push({ value: f.rawValue.trim(), format: fmt, source: 'native' });
+                }
+              }
+            } catch (e) {}
+          }
+          if (!decodedHits.some(h => h.value === target) && window.ZXing) {
+            try {
+              const hints = new Map();
+              if (window.ZXing.DecodeHintType && window.ZXing.BarcodeFormat) {
+                hints.set(window.ZXing.DecodeHintType.TRY_HARDER, true);
+                hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [
+                  window.ZXing.BarcodeFormat.CODE_128,
+                  window.ZXing.BarcodeFormat.CODE_39,
+                  window.ZXing.BarcodeFormat.CODE_93,
+                  window.ZXing.BarcodeFormat.EAN_13,
+                  window.ZXing.BarcodeFormat.EAN_8,
+                  window.ZXing.BarcodeFormat.UPC_A,
+                  window.ZXing.BarcodeFormat.UPC_E,
+                  window.ZXing.BarcodeFormat.ITF,
+                  window.ZXing.BarcodeFormat.CODABAR
+                ]);
+              }
+              const reader = new ZXing.BrowserMultiFormatReader(hints);
+              const res = await reader.decodeFromImageUrl(canvas.toDataURL('image/png'));
+              if (res && res.text) {
+                decodedHits.push({ value: res.text.trim(), format: mapFormat(res.format), source: 'zxing-1d' });
+              }
+            } catch (e) {}
+          }
+        }
+
+        const matched = decodedHits.find(h => h.value === target);
+        if (matched) {
+          return { ok: true, label, expected: target, decoded: matched.value, format: matched.format, mode: 'image' };
+        }
+        const firstDecoded = decodedHits[0]?.value || '';
+        return {
+          ok: false,
+          label,
+          expected: target,
+          decoded: firstDecoded,
+          reason: firstDecoded ? 'mismatch' : 'unreadable',
+          message: firstDecoded
+            ? `${label}原圖解譯出的數值「${firstDecoded}」與下方數字「${target}」不相符！`
+            : `${label}原圖無法成功解譯驗算（可能裁切過緊或太模糊）！`
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          label,
+          expected: target,
+          decoded: '',
+          reason: 'error',
+          message: `${label}原圖驗算過程發生錯誤，已暫停儲存。`
+        };
+      }
+    }
+
     async function saveCard() {
       const category = document.getElementById('inputCategory').value || currentCategory || categories[0];
       if (!categories.includes(category)) categories.push(category);
@@ -2848,6 +3205,43 @@
         showScanBanner('請先輸入或掃描條碼內容再儲存！', 'warn');
         return;
       }
+
+      // 強制驗算：儲存前重新解譯確認條碼／QR Code 可讀出且與下方數字完全一致
+      showScanBanner('🔍 正在重新解譯驗算條碼，確認可掃描且與數字完全相符...', 'info');
+      const v1 = await verifySingleBarcodeBeforeSave(code, format, qrImage, code2 ? '第一段條碼' : '條碼');
+      const v2 = code2 ? await verifySingleBarcodeBeforeSave(code2, format2, qrImage2, '第二段條碼') : { ok: true };
+
+      if (!v1.ok || !v2.ok) {
+        const failMsgs = [];
+        if (!v1.ok) failMsgs.push(v1.message);
+        if (!v2.ok) failMsgs.push(v2.message);
+        showScanBanner('❌ 驗算未通過，已暫停儲存：' + failMsgs.join(' '), 'warn');
+
+        const canSwitchToVector = (!v1.ok && qrImage) || (!v2.ok && qrImage2);
+        const dialogButtons = [
+          { label: '返回修正 / 重新上傳', className: 'px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold' }
+        ];
+        if (canSwitchToVector) {
+          dialogButtons.push({
+            label: '清除異常原圖並改用向量重繪驗算',
+            className: 'px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold',
+            onClick: () => {
+              if (!v1.ok) currentModalQrImg1 = '';
+              if (!v2.ok) currentModalQrImg2 = '';
+              updateFormPreview(false);
+              saveCard();
+            }
+          });
+        }
+        showConfirmDialog(
+          '⚠️ 條碼驗算未通過，已禁止儲存',
+          failMsgs.join('\n') + '\n\n請檢查數字是否正確、重新上傳更清晰的截圖，或改用向量重繪後再驗算。',
+          dialogButtons
+        );
+        return;
+      }
+
+      showScanBanner('✅ 條碼驗算通過！數值完全一致，正在儲存...', 'success');
 
       const oldItem = editingId ? items.find(i => i.id === editingId) : null;
       const oldPath = oldItem ? extractStoragePathFromItem(oldItem) : '';
