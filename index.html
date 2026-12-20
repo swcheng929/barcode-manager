@@ -3331,7 +3331,7 @@
         const img = ctx.getImageData(0, 0, w, h).data;
         const cx1 = Math.max(0, Math.floor(x1));
         const cx2 = Math.min(w - 1, Math.ceil(x2));
-        if (cx2 - cx1 < 40) return '';
+        if (cx2 - cx1 < 36) return '';
 
         const spanW = cx2 - cx1 + 1;
         const refRow = new Uint8Array(spanW);
@@ -3343,36 +3343,40 @@
           refRow[i] = b;
           if (b) refBlack++;
         }
-        if (refBlack < spanW * 0.18) return '';
+        if (refBlack < spanW * 0.16) return '';
 
-        const rowHasBars = (ry) => {
+        // 嚴格比對每一列是否與條碼主體（refRow）的黑白線條完全一致，遇到白縫或下方文字立刻停止
+        const rowMatchesRef = (ry) => {
           if (ry < 0 || ry >= h) return false;
-          let transitions = 0;
           let blackCount = 0;
           let matchRef = 0;
-          let prev = 0;
           const off = ry * w * 4;
           for (let i = 0; i < spanW; i++) {
             const p = off + (cx1 + i) * 4;
             const b = (0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2]) < th ? 1 : 0;
-            if (b !== prev) { transitions++; prev = b; }
             if (b) {
               blackCount++;
               if (refRow[i]) matchRef++;
             }
           }
-          return transitions >= 12 && blackCount >= spanW * 0.14 && (matchRef / Math.max(blackCount, 1)) >= 0.62;
+          if (blackCount < refBlack * 0.72 || blackCount > refBlack * 1.32) return false;
+          return (matchRef / Math.max(blackCount, 1)) >= 0.86;
         };
 
         let topY = hitY;
-        while (topY > 1 && rowHasBars(topY - 1)) topY--;
+        while (topY > 1 && rowMatchesRef(topY - 1)) topY--;
         let botY = hitY;
-        while (botY < h - 2 && rowHasBars(botY + 1)) botY++;
-        if (botY - topY < 16) return '';
+        while (botY < h - 2 && rowMatchesRef(botY + 1)) botY++;
+        // 內縮 1px 避免邊緣反鋸齒雜訊或緊貼的文字
+        if (botY - topY > 12) {
+          topY += 1;
+          botY -= 1;
+        }
+        if (botY - topY < 10) return '';
 
-        const padX = Math.max(16, Math.round(spanW * 0.04));
+        const padX = Math.max(14, Math.round(spanW * 0.035));
         const padY = 4;
-        const cw = (cx2 - cx1 + 1) + padX * 2;
+        const cw = spanW + padX * 2;
         const ch = (botY - topY + 1) + padY * 2;
 
         const outCanvas = document.createElement('canvas');
@@ -3382,7 +3386,7 @@
         octx.fillStyle = '#ffffff';
         octx.fillRect(0, 0, cw, ch);
         octx.imageSmoothingEnabled = false;
-        octx.drawImage(srcCanvas, cx1, topY, cx2 - cx1 + 1, botY - topY + 1, padX, padY, cx2 - cx1 + 1, botY - topY + 1);
+        octx.drawImage(srcCanvas, cx1, topY, spanW, botY - topY + 1, padX, padY, spanW, botY - topY + 1);
 
         // 純黑白銳化處理，確保原圖線條邊緣極度清晰、掃描槍秒讀
         const oData = octx.getImageData(0, 0, cw, ch);
@@ -3415,60 +3419,43 @@
         const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
         const img = ctx.getImageData(bx1, by1, bw, bh).data;
 
-        // 找出框內真正的黑條左右與上下邊界，排除任何文字/白邊
-        let minX = bw, maxX = 0, minY = bh, maxY = 0;
-        for (let y = 0; y < bh; y++) {
-          let rowDark = 0;
-          let rowTrans = 0;
+        // 1. 先找出框內垂直中段「黑白跳變次數最多」的基準列（真正條碼黑條區，避開文字）
+        let bestY = by1 + Math.floor(bh * 0.45);
+        let bestScore = -1;
+        const scanStart = Math.floor(bh * 0.15);
+        const scanEnd = Math.floor(bh * 0.85);
+        for (let dy = scanStart; dy <= scanEnd; dy++) {
+          let trans = 0;
+          let dark = 0;
           let prev = 0;
-          const off = y * bw * 4;
+          const off = dy * bw * 4;
           for (let x = 0; x < bw; x++) {
             const p = off + x * 4;
             const b = (0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2]) < th ? 1 : 0;
-            if (b !== prev) { rowTrans++; prev = b; }
-            if (b) rowDark++;
+            if (b !== prev) { trans++; prev = b; }
+            if (b) dark++;
           }
-          if (rowTrans >= 12 && rowDark >= bw * 0.12) {
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-            for (let x = 0; x < bw; x++) {
-              const p = off + x * 4;
-              if ((0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2]) < th) {
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
-              }
+          if (trans >= 14 && dark >= bw * 0.14) {
+            const score = trans * 2 + dark;
+            if (score > bestScore) {
+              bestScore = score;
+              bestY = by1 + dy;
             }
           }
         }
-        if (maxY <= minY || maxX <= minX) {
-          minX = 0; maxX = bw - 1; minY = 0; maxY = bh - 1;
-        }
-        const cwRaw = maxX - minX + 1;
-        const chRaw = maxY - minY + 1;
-        const padX = Math.max(12, Math.round(cwRaw * 0.03));
-        const padY = 4;
-        const outW = cwRaw + padX * 2;
-        const outH = chRaw + padY * 2;
 
-        const outCanvas = document.createElement('canvas');
-        outCanvas.width = outW;
-        outCanvas.height = outH;
-        const octx = outCanvas.getContext('2d');
-        octx.fillStyle = '#ffffff';
-        octx.fillRect(0, 0, outW, outH);
-        octx.imageSmoothingEnabled = false;
-        octx.drawImage(srcCanvas, bx1 + minX, by1 + minY, cwRaw, chRaw, padX, padY, cwRaw, chRaw);
-
-        // 純黑白銳化，讓線條跟原圖完全一致且掃描槍秒讀
-        const oData = octx.getImageData(0, 0, outW, outH);
-        const od = oData.data;
-        for (let i = 0; i < od.length; i += 4) {
-          const lum = 0.299 * od[i] + 0.587 * od[i + 1] + 0.114 * od[i + 2];
-          const v = lum < th ? 0 : 255;
-          od[i] = v; od[i + 1] = v; od[i + 2] = v; od[i + 3] = 255;
+        // 2. 用基準列的實際黑條左右邊界呼叫嚴格版 crop1DBarcodeFromCanvas，徹底排除下方殘留文字
+        const refRow = ctx.getImageData(bx1, bestY, bw, 1).data;
+        let minX = bw, maxX = 0;
+        for (let x = 0; x < bw; x++) {
+          const p = x * 4;
+          if ((0.299 * refRow[p] + 0.587 * refRow[p + 1] + 0.114 * refRow[p + 2]) < th) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+          }
         }
-        octx.putImageData(oData, 0, 0);
-        return outCanvas.toDataURL('image/png');
+        if (maxX <= minX) return '';
+        return crop1DBarcodeFromCanvas(srcCanvas, bx1 + minX, bx1 + maxX, bestY, th);
       } catch (e) {
         return '';
       }
@@ -3488,8 +3475,8 @@
       ctx.drawImage(drawable.source, 0, 0, dw, dh);
       const imgData = ctx.getImageData(0, 0, dw, dh).data;
 
-      const thresholds = [135, 160, 185];
-      const stepY = Math.max(3, Math.floor(dh / 140));
+      const thresholds = [125, 150, 175, 195];
+      const stepY = Math.max(2, Math.floor(dh / 180));
       const hitMap = new Map();
 
       const recordHit = (val, fmt, src, yOrig, segX1, segX2, yPx, thVal) => {
