@@ -2563,9 +2563,9 @@
         `;
 
         const barHeight = hasTwo ? Math.max(82, dualVisualH - 26) : 120;
-        drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), barHeight, 2.5, '');
+        drawBarcodeToElements(item.code, item.format, document.getElementById('fs-svg1'), document.getElementById('fs-qr1'), barHeight, 2.5, item.qrImage || '');
         if (hasTwo) {
-          drawBarcodeToElements(item.code2, item.format2, document.getElementById('fs-svg2'), document.getElementById('fs-qr2'), barHeight, 2.5, '');
+          drawBarcodeToElements(item.code2, item.format2, document.getElementById('fs-svg2'), document.getElementById('fs-qr2'), barHeight, 2.5, item.qrImage2 || '');
         }
         // 雙條碼時強制第一段與第二段一維條碼使用完全相同的固定高度（dualVisualH），避免短條碼等比放大後過高、長條碼過矮
         ['fs-svg1', 'fs-svg2'].forEach(svgId => {
