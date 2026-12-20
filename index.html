@@ -180,6 +180,12 @@
         </div>
         <div id="fsExpiryLabel" class="text-xs font-bold text-slate-500 text-center"></div>
         <p id="fsNote" class="text-xs text-slate-500 text-center mt-0.5"></p>
+        <div id="fsOriginalBtnWrap" class="hidden mt-2 flex items-center justify-center">
+          <button type="button" onclick="openCurrentFullscreenOriginalImage()" class="px-3.5 py-1.5 rounded-full bg-indigo-50 hover:bg-indigo-100 active:bg-indigo-200 border border-indigo-200 text-indigo-700 text-xs font-bold flex items-center gap-1.5 shadow-sm transition">
+            <span>🖼️</span>
+            <span>檢視原圖</span>
+          </button>
+        </div>
       </div>
       <div id="fsBarcodesContainer" class="w-full flex-1 flex flex-col gap-3 items-center justify-center"></div>
     </div>
@@ -196,6 +202,24 @@
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- 檢視完整原圖 Modal（不裁切） -->
+  <div id="originalImageModal" class="fixed inset-0 z-[10002] bg-black/95 hidden flex flex-col">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950/90 shrink-0">
+      <button type="button" onclick="closeOriginalImageModal()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+        返回
+      </button>
+      <div class="text-center min-w-0 px-2">
+        <div id="origImgModalTitle" class="text-sm font-bold text-white truncate">檢視原圖</div>
+        <div class="text-[10px] text-slate-400">完整原始截圖（未裁切）</div>
+      </div>
+      <div class="w-16"></div>
+    </div>
+    <div class="flex-1 overflow-auto flex items-center justify-center p-2 bg-black" onclick="if(event.target===this) closeOriginalImageModal()">
+      <img id="origImgModalContent" src="" alt="完整原圖" class="max-w-full max-h-full w-auto h-auto object-contain rounded-lg select-auto">
     </div>
   </div>
 
@@ -294,6 +318,16 @@
           <button type="button" onclick="showSecondBarcode()" class="text-xs text-slate-400 hover:text-amber-300 flex items-center gap-1">
             <span>+ 手動補充第二段條碼（7-11 雙條碼券用）</span>
           </button>
+        </div>
+
+        <div id="originalImagePreviewWrap" class="hidden p-3 rounded-2xl bg-slate-800/70 border border-indigo-500/40 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-indigo-300 flex items-center gap-1">🖼️ 已附帶完整原圖（不裁切）</span>
+            <button type="button" onclick="clearModalOriginalImage()" class="text-xs text-slate-400 hover:text-rose-400">移除原圖</button>
+          </div>
+          <div class="bg-slate-950/80 rounded-xl p-1.5 flex items-center justify-center">
+            <img id="originalImagePreviewThumb" src="" alt="原圖預覽" class="max-h-32 w-auto rounded-lg object-contain cursor-pointer" onclick="openOriginalImageModalWithUrl(currentModalOriginalImage, document.getElementById('inputTitle').value || '原圖預覽')">
+          </div>
         </div>
 
         <div>
@@ -486,6 +520,7 @@
     const STORAGE_KEY = 'barcode_manager_v5_items';
     const CAT_STORAGE_KEY = 'barcode_manager_v5_cats';
     const SB_CFG_KEY = 'barcode_manager_supabase_cfg';
+    const STORAGE_BUCKET = 'barcode-images';
     const DEFAULT_CATS = ['發票載具條碼', '7-11 商品卡'];
 
     const SUM_CATS_KEY = 'barcode_manager_v5_sum_cats';
@@ -559,7 +594,11 @@
           pinned: false
         }
       ];
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      } catch (storageErr) {
+        console.warn('localStorage 空間已滿，將僅同步至雲端:', storageErr);
+      }
       localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
       localStorage.setItem(SUM_CATS_KEY, JSON.stringify(sumEnabledCategories));
       localStorage.setItem(COPY_CATS_KEY, JSON.stringify(copyEnabledCategories));
@@ -916,6 +955,9 @@
     let editingId = null;
     let currentModalQrImg1 = '';
     let currentModalQrImg2 = '';
+    let currentModalOriginalImage = '';
+    let currentModalOriginalImagePath = '';
+    let currentModalPendingOrigBlob = null;
     let fullscreenList = [];
     let fullscreenIndex = 0;
     let cameraStream = null;
@@ -1974,7 +2016,8 @@
           {
             label: '永久清除',
             className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
-            onClick: () => {
+            onClick: async () => {
+              await deleteOriginalImagesFromSupabase(target);
               items = items.filter(i => i.id !== id);
               saveAll();
               renderCategories();
@@ -1996,7 +2039,9 @@
           {
             label: '全部永久清除',
             className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
-            onClick: () => {
+            onClick: async () => {
+              const trashItems = items.filter(i => i.deleted);
+              await deleteOriginalImagesFromSupabase(trashItems);
               items = items.filter(i => !i.deleted);
               saveAll();
               renderCategories();
@@ -2204,6 +2249,151 @@
       renderFullscreenCard();
     }
 
+    function updateModalOriginalImagePreview() {
+      const wrap = document.getElementById('originalImagePreviewWrap');
+      const thumb = document.getElementById('originalImagePreviewThumb');
+      if (!wrap || !thumb) return;
+      if (currentModalOriginalImage) {
+        thumb.src = currentModalOriginalImage;
+        wrap.classList.remove('hidden');
+      } else {
+        thumb.src = '';
+        wrap.classList.add('hidden');
+      }
+    }
+
+    function clearModalOriginalImage() {
+      currentModalOriginalImage = '';
+      currentModalOriginalImagePath = '';
+      currentModalPendingOrigBlob = null;
+      updateModalOriginalImagePreview();
+    }
+
+    function openOriginalImageModalWithUrl(dataUrl, titleText = '檢視原圖') {
+      if (!dataUrl) return;
+      const modal = document.getElementById('originalImageModal');
+      const img = document.getElementById('origImgModalContent');
+      const titleEl = document.getElementById('origImgModalTitle');
+      if (!modal || !img) return;
+      if (titleEl) titleEl.textContent = titleText || '檢視原圖';
+      img.src = dataUrl;
+      modal.classList.remove('hidden');
+    }
+
+    function openCurrentFullscreenOriginalImage() {
+      const item = fullscreenList[fullscreenIndex];
+      if (!item || !item.originalImage) return;
+      openOriginalImageModalWithUrl(item.originalImage, item.title || '檢視原圖');
+    }
+
+    function closeOriginalImageModal() {
+      const modal = document.getElementById('originalImageModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function extractStoragePathFromItem(item) {
+      if (!item) return '';
+      if (item.originalImagePath && typeof item.originalImagePath === 'string') {
+        return item.originalImagePath.trim();
+      }
+      const url = String(item.originalImage || '');
+      const marker = `/storage/v1/object/public/${STORAGE_BUCKET}/`;
+      const idx = url.indexOf(marker);
+      if (idx !== -1) {
+        return decodeURIComponent(url.slice(idx + marker.length).split('?')[0]);
+      }
+      return '';
+    }
+
+    async function deleteOriginalImagesFromSupabase(targetItems) {
+      if (!sbClient || !currentUser || !isAdminUser()) return;
+      const list = Array.isArray(targetItems) ? targetItems : [targetItems];
+      const paths = [...new Set(list.map(extractStoragePathFromItem).filter(Boolean))];
+      if (!paths.length) return;
+      try {
+        const { error } = await sbClient.storage.from(STORAGE_BUCKET).remove(paths);
+        if (error) {
+          console.warn('刪除 Supabase Storage 原圖失敗:', error.message);
+        }
+      } catch (e) {
+        console.warn('刪除 Supabase Storage 原圖例外:', e);
+      }
+    }
+
+    function dataUrlToBlob(dataUrl) {
+      const parts = dataUrl.split(',');
+      const mime = (parts[0].match(/:(.*?);/) || [])[1] || 'image/jpeg';
+      const bin = atob(parts[1] || '');
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], { type: mime });
+    }
+
+    function drawableToCompressedBlob(drawable, maxSide = 1280, quality = 0.80) {
+      return new Promise((resolve) => {
+        try {
+          const sw = drawable.width;
+          const sh = drawable.height;
+          if (!sw || !sh) { resolve(null); return; }
+          const scale = Math.min(1, maxSide / Math.max(sw, sh));
+          const dw = Math.max(1, Math.round(sw * scale));
+          const dh = Math.max(1, Math.round(sh * scale));
+          const c = document.createElement('canvas');
+          c.width = dw;
+          c.height = dh;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, dw, dh);
+          ctx.drawImage(drawable.source, 0, 0, dw, dh);
+          if (c.toBlob) {
+            c.toBlob((blob) => resolve(blob), 'image/jpeg', quality);
+          } else {
+            resolve(dataUrlToBlob(c.toDataURL('image/jpeg', quality)));
+          }
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    }
+
+    async function uploadOriginalBlobToSupabase(blob) {
+      if (!sbClient || !currentUser || !isAdminUser() || !blob) return null;
+      const rand = Math.random().toString(36).slice(2, 8);
+      const path = `${currentUser.id}/${Date.now()}_${rand}.jpg`;
+      const { error } = await sbClient.storage.from(STORAGE_BUCKET).upload(path, blob, {
+        contentType: 'image/jpeg',
+        cacheControl: '31536000',
+        upsert: false
+      });
+      if (error) {
+        console.warn('上傳 Supabase Storage 失敗:', error.message);
+        return { error: error.message };
+      }
+      const { data: pub } = sbClient.storage.from(STORAGE_BUCKET).getPublicUrl(path);
+      return { path, publicUrl: pub?.publicUrl || '' };
+    }
+
+    function drawableToCompressedDataUrl(drawable, maxSide = 1200, quality = 0.78) {
+      try {
+        const sw = drawable.width;
+        const sh = drawable.height;
+        if (!sw || !sh) return '';
+        const scale = Math.min(1, maxSide / Math.max(sw, sh));
+        const dw = Math.max(1, Math.round(sw * scale));
+        const dh = Math.max(1, Math.round(sh * scale));
+        const c = document.createElement('canvas');
+        c.width = dw;
+        c.height = dh;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, dw, dh);
+        ctx.drawImage(drawable.source, 0, 0, dw, dh);
+        return c.toDataURL('image/jpeg', quality);
+      } catch (e) {
+        return '';
+      }
+    }
+
     function openFullscreen(index) {
       fullscreenList = getFilteredItems();
       if (!fullscreenList.length) return;
@@ -2260,6 +2450,10 @@
       }
 
       document.getElementById('fsNote').textContent = item.note || '';
+      const fsOrigWrap = document.getElementById('fsOriginalBtnWrap');
+      if (fsOrigWrap) {
+        fsOrigWrap.classList.toggle('hidden', !Boolean(item.originalImage));
+      }
       const fsDelBtn = document.getElementById('fsDeleteBtn');
       const fsDelLbl = document.getElementById('fsDeleteBtnLabel');
       if (currentUser && !isAdminUser()) {
@@ -2418,8 +2612,9 @@
           {
             label: isAlreadyTrash ? '永久清除' : '丟入垃圾桶',
             className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
-            onClick: () => {
+            onClick: async () => {
               if (isAlreadyTrash) {
+                await deleteOriginalImagesFromSupabase(item);
                 items = items.filter(i => i.id !== item.id);
               } else {
                 items = items.map(i => (i.id === item.id ? { ...i, deleted: true, deletedAt: new Date().toISOString() } : i));
@@ -2515,6 +2710,10 @@
       editingId = null;
       currentModalQrImg1 = '';
       currentModalQrImg2 = '';
+      currentModalOriginalImage = '';
+      currentModalOriginalImagePath = '';
+      currentModalPendingOrigBlob = null;
+      updateModalOriginalImagePreview();
       const defaultCat = currentCategory === '__TRASH__' ? (categories[0] || DEFAULT_CATS[0]) : currentCategory;
       document.getElementById('modalTitle').textContent = '新增條碼';
       populateCategorySelect(defaultCat);
@@ -2538,6 +2737,10 @@
       editingId = id;
       currentModalQrImg1 = item.qrImage || '';
       currentModalQrImg2 = item.qrImage2 || '';
+      currentModalOriginalImage = item.originalImage || '';
+      currentModalOriginalImagePath = extractStoragePathFromItem(item);
+      currentModalPendingOrigBlob = null;
+      updateModalOriginalImagePreview();
       document.getElementById('modalTitle').textContent = '編輯條碼';
       populateCategorySelect(item.category);
       document.getElementById('inputTitle').value = item.title || '';
@@ -2589,7 +2792,7 @@
       }
     }
 
-    function saveCard() {
+    async function saveCard() {
       const category = document.getElementById('inputCategory').value || currentCategory || categories[0];
       if (!categories.includes(category)) categories.push(category);
 
@@ -2610,8 +2813,30 @@
         return;
       }
 
+      const oldItem = editingId ? items.find(i => i.id === editingId) : null;
+      const oldPath = oldItem ? extractStoragePathFromItem(oldItem) : '';
+      let originalImage = currentModalOriginalImage || '';
+      let originalImagePath = currentModalOriginalImagePath || '';
+
+      // 若有新上傳的完整原圖且已登入管理者帳號，優先上傳至 Supabase Storage
+      if (currentModalPendingOrigBlob && sbClient && currentUser && isAdminUser()) {
+        showScanBanner('正在上傳原始圖檔至 Supabase 雲端空間...', 'info');
+        const upRes = await uploadOriginalBlobToSupabase(currentModalPendingOrigBlob);
+        if (upRes && upRes.publicUrl) {
+          originalImage = upRes.publicUrl;
+          originalImagePath = upRes.path;
+        } else {
+          showScanBanner(`原圖上傳 Supabase Storage 失敗（${upRes?.error || '請確認已建立 barcode-images bucket'}），改以本機壓縮圖暫存。`, 'warn');
+        }
+      }
+
+      // 若編輯時移除或更換了舊原圖，同步刪除舊的 Storage 檔案
+      if (oldPath && oldPath !== originalImagePath) {
+        await deleteOriginalImagesFromSupabase([{ originalImagePath: oldPath }]);
+      }
+
       if (editingId) {
-        items = items.map(i => (i.id === editingId ? { ...i, category, title, amount, expiryDate, code, format, qrImage, code2, format2, qrImage2, note } : i));
+        items = items.map(i => (i.id === editingId ? { ...i, category, title, amount, expiryDate, code, format, qrImage, code2, format2, qrImage2, originalImage, originalImagePath, note } : i));
       } else {
         items.unshift({
           id: 'bc-' + Date.now(),
@@ -2625,11 +2850,14 @@
           code2,
           format2,
           qrImage2,
+          originalImage,
+          originalImagePath,
           note,
           pinned: false
         });
       }
 
+      currentModalPendingOrigBlob = null;
       currentCategory = category;
       saveAll();
       closeCardModal();
@@ -2667,17 +2895,25 @@
           hideSecondBarcode();
           currentModalQrImg1 = detected[0].qrImage || '';
           currentModalQrImg2 = '';
+          currentModalPendingOrigBlob = await drawableToCompressedBlob(drawable, 1280, 0.80);
+          currentModalOriginalImage = drawableToCompressedDataUrl(drawable, 1200, 0.78);
+          currentModalOriginalImagePath = '';
+          updateModalOriginalImagePreview();
           document.getElementById('inputCode1').value = detected[0].value;
           document.getElementById('inputFormat1').value = detected[0].format;
           if (!document.getElementById('inputTitle').value) {
             document.getElementById('inputTitle').value = document.getElementById('inputCategory').value;
           }
           updateFormPreview(false);
-          showScanBanner(`已自動偵測到 1 組${detected[0].format === 'QR' ? ' QR Code（完整保留原圖）' : (detected[0].qrImage ? '條碼（完整保留原圖線條）' : '條碼')}（${detected[0].value}）！`, 'success');
+          showScanBanner(`已自動偵測到 1 組${detected[0].format === 'QR' ? ' QR Code' : '條碼'}（${detected[0].value}），按「儲存條碼」後將同步上傳原圖至 Supabase！`, 'success');
         } else {
           showSecondBarcode();
           currentModalQrImg1 = detected[0].qrImage || '';
           currentModalQrImg2 = detected[1].qrImage || '';
+          currentModalPendingOrigBlob = await drawableToCompressedBlob(drawable, 1280, 0.80);
+          currentModalOriginalImage = drawableToCompressedDataUrl(drawable, 1200, 0.78);
+          currentModalOriginalImagePath = '';
+          updateModalOriginalImagePreview();
           document.getElementById('inputCode1').value = detected[0].value;
           document.getElementById('inputFormat1').value = detected[0].format;
           document.getElementById('inputCode2').value = detected[1].value;
@@ -2689,7 +2925,7 @@
           updateFormPreview(false);
           const label0 = detected[0].format === 'QR' ? 'QR Code' : '條碼';
           const label1 = detected[1].format === 'QR' ? 'QR Code' : '條碼';
-          showScanBanner(`已同時偵測到 ${label0} 與 ${label1}（${detected[0].value}），兩者皆已完整保留原圖並呈現！`, 'success');
+          showScanBanner(`已同時偵測到 ${label0} 與 ${label1}（${detected[0].value}），按「儲存條碼」後將同步上傳原圖至 Supabase！`, 'success');
         }
       } catch (err) {
         console.error('Image load error:', err);
@@ -3470,6 +3706,8 @@
         code2: raw.code2 || '',
         format2: raw.format2 || 'CODE128',
         qrImage2: raw.qrImage2 || '',
+        originalImage: raw.originalImage || '',
+        originalImagePath: raw.originalImagePath || '',
         note: raw.note || '',
         pinned: Boolean(raw.pinned),
         deleted: Boolean(raw.deleted),
