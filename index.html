@@ -337,6 +337,14 @@
           <label class="block text-xs text-slate-400 mb-1">備註（選填）</label>
           <input id="inputNote" type="text" placeholder="例如：咖啡兌換、餘額備註" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
         </div>
+
+        <div class="pt-1">
+          <label class="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-600/30 cursor-pointer text-xs font-bold transition">
+            <span>🖼️</span>
+            <span>手動上傳圖片（直接儲存原圖，不辨識、不比對）</span>
+            <input type="file" accept="image/*" class="hidden" onchange="handleManualOriginalImageUpload(event)">
+          </label>
+        </div>
       </div>
 
       <div class="p-4 border-t border-slate-800 flex gap-2.5">
@@ -978,7 +986,7 @@
         return;
       }
       const activeItems = items.filter(i => !i.deleted);
-      const targets = activeItems.filter(i => Boolean(i.originalImage && String(i.originalImage).trim()));
+      const targets = activeItems.filter(i => Boolean(i.originalImage && String(i.originalImage).trim()) && !i.originalImageManual);
       const skippedCount = activeItems.length - targets.length;
 
       if (targets.length === 0) {
@@ -1106,6 +1114,7 @@
     let currentModalOriginalImage = '';
     let currentModalOriginalImagePath = '';
     let currentModalPendingOrigBlob = null;
+    let currentModalOriginalImageManual = false;
     let fullscreenList = [];
     let fullscreenIndex = 0;
     let cameraStream = null;
@@ -2439,6 +2448,7 @@
       currentModalOriginalImage = '';
       currentModalOriginalImagePath = '';
       currentModalPendingOrigBlob = null;
+      currentModalOriginalImageManual = false;
       updateModalOriginalImagePreview();
     }
 
@@ -2898,6 +2908,7 @@
       currentModalOriginalImage = '';
       currentModalOriginalImagePath = '';
       currentModalPendingOrigBlob = null;
+      currentModalOriginalImageManual = false;
       updateModalOriginalImagePreview();
       const defaultCat = currentCategory === '__TRASH__' ? (categories[0] || DEFAULT_CATS[0]) : currentCategory;
       document.getElementById('modalTitle').textContent = '新增條碼';
@@ -2925,6 +2936,7 @@
       currentModalOriginalImage = item.originalImage || '';
       currentModalOriginalImagePath = extractStoragePathFromItem(item);
       currentModalPendingOrigBlob = null;
+      currentModalOriginalImageManual = Boolean(item.originalImageManual);
       updateModalOriginalImagePreview();
       document.getElementById('modalTitle').textContent = '編輯條碼';
       populateCategorySelect(item.category);
@@ -3267,7 +3279,7 @@
       }
 
       if (editingId) {
-        items = items.map(i => (i.id === editingId ? { ...i, category, title, amount, expiryDate, code, format, qrImage, code2, format2, qrImage2, originalImage, originalImagePath, note } : i));
+        items = items.map(i => (i.id === editingId ? { ...i, category, title, amount, expiryDate, code, format, qrImage, code2, format2, qrImage2, originalImage, originalImagePath, originalImageManual: currentModalOriginalImageManual, note } : i));
       } else {
         items.unshift({
           id: 'bc-' + Date.now(),
@@ -3283,12 +3295,14 @@
           qrImage2,
           originalImage,
           originalImagePath,
+          originalImageManual: currentModalOriginalImageManual,
           note,
           pinned: false
         });
       }
 
       currentModalPendingOrigBlob = null;
+      currentModalOriginalImageManual = false;
       currentCategory = category;
       saveAll();
       closeCardModal();
@@ -3311,6 +3325,25 @@
       if (el) el.classList.add('hidden');
     }
 
+    async function handleManualOriginalImageUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        const drawable = await loadDrawableFromFile(file);
+        currentModalPendingOrigBlob = await drawableToCompressedBlob(drawable, 1280, 0.80);
+        currentModalOriginalImage = drawableToCompressedDataUrl(drawable, 1200, 0.78);
+        currentModalOriginalImagePath = '';
+        currentModalOriginalImageManual = true;
+        updateModalOriginalImagePreview();
+        showScanBanner('🖼️ 已手動附加圖片（不會進行條碼辨識、檢查或比對），點擊「儲存條碼」後將同步上傳！', 'success');
+      } catch (err) {
+        console.error('Manual image upload error:', err);
+        showScanBanner(`圖片讀取失敗（${err && err.message ? err.message : '格式不支援'}），請重試。`, 'warn');
+      } finally {
+        event.target.value = '';
+      }
+    }
+
     async function handleImageUpload(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
@@ -3329,6 +3362,7 @@
           currentModalPendingOrigBlob = await drawableToCompressedBlob(drawable, 1280, 0.80);
           currentModalOriginalImage = drawableToCompressedDataUrl(drawable, 1200, 0.78);
           currentModalOriginalImagePath = '';
+          currentModalOriginalImageManual = false;
           updateModalOriginalImagePreview();
           document.getElementById('inputCode1').value = detected[0].value;
           document.getElementById('inputFormat1').value = detected[0].format;
@@ -3344,6 +3378,7 @@
           currentModalPendingOrigBlob = await drawableToCompressedBlob(drawable, 1280, 0.80);
           currentModalOriginalImage = drawableToCompressedDataUrl(drawable, 1200, 0.78);
           currentModalOriginalImagePath = '';
+          currentModalOriginalImageManual = false;
           updateModalOriginalImagePreview();
           document.getElementById('inputCode1').value = detected[0].value;
           document.getElementById('inputFormat1').value = detected[0].format;
@@ -4211,6 +4246,7 @@
         qrImage2: raw.qrImage2 || '',
         originalImage: raw.originalImage || '',
         originalImagePath: raw.originalImagePath || '',
+        originalImageManual: Boolean(raw.originalImageManual),
         note: raw.note || '',
         pinned: Boolean(raw.pinned),
         deleted: Boolean(raw.deleted),
