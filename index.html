@@ -1614,7 +1614,8 @@
           const octx = outC.getContext('2d');
           octx.fillStyle = '#ffffff';
           octx.fillRect(0, 0, outSide, outSide);
-          octx.imageSmoothingEnabled = false;
+          octx.imageSmoothingEnabled = true;
+          octx.imageSmoothingQuality = 'high';
           const dx = pad + Math.floor((side - bw) / 2);
           const dy = pad + Math.floor((side - bh) / 2);
           octx.drawImage(c, left, top, bw, bh, dx, dy, bw, bh);
@@ -1645,7 +1646,7 @@
             img.style.width = qrSize + 'px';
             img.style.height = qrSize + 'px';
             img.style.objectFit = 'contain';
-            img.style.imageRendering = 'pixelated';
+            img.style.imageRendering = 'auto';
             img.style.margin = '0 auto';
             trimSquareQrDataUrl(qrImageDataUrl, (cleanUrl) => { if (img.src !== cleanUrl) img.src = cleanUrl; });
             qrContainerEl.appendChild(img);
@@ -3466,23 +3467,20 @@
                 const cw = Math.min(canvas.width - cx, Math.ceil((maxX - minX) + 4));
                 const ch = Math.min(canvas.height - cy, Math.ceil((maxY - minY) + 4));
                 if (cw > 20 && ch > 20) {
+                  // 直接保留原圖裁切比例與平滑邊緣，不做硬門檻二值化，避免轉角出現毛邊或缺角
+                  const padPx = 4;
+                  const side = Math.max(cw, ch);
                   const cropCanvas = document.createElement('canvas');
-                  cropCanvas.width = 240;
-                  cropCanvas.height = 240;
+                  cropCanvas.width = side + padPx * 2;
+                  cropCanvas.height = side + padPx * 2;
                   const cctx = cropCanvas.getContext('2d');
                   cctx.fillStyle = '#ffffff';
-                  cctx.fillRect(0, 0, 240, 240);
-                  cctx.imageSmoothingEnabled = false;
-                  cctx.drawImage(canvas, cx, cy, cw, ch, 2, 2, 236, 236);
-                  // 純黑白銳化，讓原圖 QR Code 模組邊緣極度清晰且與原票券 100% 一致
-                  const qData = cctx.getImageData(0, 0, 240, 240);
-                  const qd = qData.data;
-                  for (let i = 0; i < qd.length; i += 4) {
-                    const lum = 0.299 * qd[i] + 0.587 * qd[i + 1] + 0.114 * qd[i + 2];
-                    const v = lum < 165 ? 0 : 255;
-                    qd[i] = v; qd[i + 1] = v; qd[i + 2] = v; qd[i + 3] = 255;
-                  }
-                  cctx.putImageData(qData, 0, 0);
+                  cctx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
+                  cctx.imageSmoothingEnabled = true;
+                  cctx.imageSmoothingQuality = 'high';
+                  const dx = padPx + Math.floor((side - cw) / 2);
+                  const dy = padPx + Math.floor((side - ch) / 2);
+                  cctx.drawImage(canvas, cx, cy, cw, ch, dx, dy, cw, ch);
                   croppedQrUrl = cropCanvas.toDataURL('image/png');
                 }
               } catch (cropErr) {}
