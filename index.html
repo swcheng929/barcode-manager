@@ -2941,7 +2941,7 @@
             document.getElementById('inputTitle').value = document.getElementById('inputCategory').value;
           }
           updateFormPreview(false);
-          showScanBanner(`已自動偵測到 1 組${detected[0].format === 'QR' ? ' QR Code' : '條碼'}（${detected[0].value}），按「儲存條碼」後將同步上傳原圖至 Supabase！`, 'success');
+          showScanBanner(`已自動偵測到 1 組${detected[0].format === 'QR' ? ' QR Code' : '條碼'}（${detected[0].value}${detected[0].qrImage ? '・已裁切原圖' : ''}），按「儲存條碼」後將同步上傳原圖至 Supabase！`, 'success');
         } else {
           showSecondBarcode();
           currentModalQrImg1 = detected[0].qrImage || '';
@@ -2961,7 +2961,7 @@
           updateFormPreview(false);
           const label0 = detected[0].format === 'QR' ? 'QR Code' : '條碼';
           const label1 = detected[1].format === 'QR' ? 'QR Code' : '條碼';
-          showScanBanner(`已同時偵測到 ${label0} 與 ${label1}（${detected[0].value}），按「儲存條碼」後將同步上傳原圖至 Supabase！`, 'success');
+          showScanBanner(`已同時偵測到 ${label0}（${detected[0].qrImage ? '原圖' : '向量'}）與 ${label1}（${detected[1].qrImage ? '原圖' : '向量'}），按「儲存條碼」後將同步上傳！`, 'success');
         }
       } catch (err) {
         console.error('Image load error:', err);
@@ -3118,9 +3118,11 @@
             if (scanMode === 'qr' && fmt !== 'QR') continue;
             const boxY = f.boundingBox ? Math.max(0, (f.boundingBox.y - pad) / scale) : 0;
             const boxH = f.boundingBox ? f.boundingBox.height / scale : 20;
+            const croppedNativeBar = (fmt !== 'QR' && f.boundingBox) ? crop1DBarcodeFromBox(canvas, f.boundingBox, 165) : '';
             rawCandidates.push({
               value: val,
               format: fmt,
+              qrImage: croppedNativeBar,
               y: sy + boxY,
               h: boxH,
               source: 'native'
@@ -3359,7 +3361,7 @@
               if (refRow[i]) matchRef++;
             }
           }
-          return transitions >= 20 && blackCount >= spanW * 0.22 && (matchRef / Math.max(blackCount, 1)) >= 0.72;
+          return transitions >= 12 && blackCount >= spanW * 0.14 && (matchRef / Math.max(blackCount, 1)) >= 0.62;
         };
 
         let topY = hitY;
@@ -3384,6 +3386,81 @@
 
         // 純黑白銳化處理，確保原圖線條邊緣極度清晰、掃描槍秒讀
         const oData = octx.getImageData(0, 0, cw, ch);
+        const od = oData.data;
+        for (let i = 0; i < od.length; i += 4) {
+          const lum = 0.299 * od[i] + 0.587 * od[i + 1] + 0.114 * od[i + 2];
+          const v = lum < th ? 0 : 255;
+          od[i] = v; od[i + 1] = v; od[i + 2] = v; od[i + 3] = 255;
+        }
+        octx.putImageData(oData, 0, 0);
+        return outCanvas.toDataURL('image/png');
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function crop1DBarcodeFromBox(srcCanvas, box, th = 165) {
+      try {
+        if (!box) return '';
+        const w = srcCanvas.width;
+        const h = srcCanvas.height;
+        const bx1 = Math.max(0, Math.floor(box.x - 4));
+        const bx2 = Math.min(w - 1, Math.ceil(box.x + box.width + 4));
+        const by1 = Math.max(0, Math.floor(box.y));
+        const by2 = Math.min(h - 1, Math.ceil(box.y + box.height));
+        const bw = bx2 - bx1 + 1;
+        const bh = by2 - by1 + 1;
+        if (bw < 30 || bh < 10) return '';
+
+        const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+        const img = ctx.getImageData(bx1, by1, bw, bh).data;
+
+        // 找出框內真正的黑條左右與上下邊界，排除任何文字/白邊
+        let minX = bw, maxX = 0, minY = bh, maxY = 0;
+        for (let y = 0; y < bh; y++) {
+          let rowDark = 0;
+          let rowTrans = 0;
+          let prev = 0;
+          const off = y * bw * 4;
+          for (let x = 0; x < bw; x++) {
+            const p = off + x * 4;
+            const b = (0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2]) < th ? 1 : 0;
+            if (b !== prev) { rowTrans++; prev = b; }
+            if (b) rowDark++;
+          }
+          if (rowTrans >= 12 && rowDark >= bw * 0.12) {
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            for (let x = 0; x < bw; x++) {
+              const p = off + x * 4;
+              if ((0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2]) < th) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+              }
+            }
+          }
+        }
+        if (maxY <= minY || maxX <= minX) {
+          minX = 0; maxX = bw - 1; minY = 0; maxY = bh - 1;
+        }
+        const cwRaw = maxX - minX + 1;
+        const chRaw = maxY - minY + 1;
+        const padX = Math.max(12, Math.round(cwRaw * 0.03));
+        const padY = 4;
+        const outW = cwRaw + padX * 2;
+        const outH = chRaw + padY * 2;
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = outW;
+        outCanvas.height = outH;
+        const octx = outCanvas.getContext('2d');
+        octx.fillStyle = '#ffffff';
+        octx.fillRect(0, 0, outW, outH);
+        octx.imageSmoothingEnabled = false;
+        octx.drawImage(srcCanvas, bx1 + minX, by1 + minY, cwRaw, chRaw, padX, padY, cwRaw, chRaw);
+
+        // 純黑白銳化，讓線條跟原圖完全一致且掃描槍秒讀
+        const oData = octx.getImageData(0, 0, outW, outH);
         const od = oData.data;
         for (let i = 0; i < od.length; i += 4) {
           const lum = 0.299 * od[i] + 0.587 * od[i + 1] + 0.114 * od[i + 2];
@@ -3599,10 +3676,11 @@
         return 100;
       }
       if (src === 'builtin-128' || src === 'builtin-39') {
-        return 300 + Math.min(99, (cand.hits || 1) * 5);
+        return 300 + Math.min(99, (cand.hits || 1) * 5) + (cand.qrImage ? 15 : 0);
       }
-      if (src === 'native') return 200;
-      if (src === 'zxing-1d') return 100;
+      const imgBonus = cand.qrImage ? 15 : 0;
+      if (src === 'native') return 200 + imgBonus;
+      if (src === 'zxing-1d') return 100 + imgBonus;
       return 50;
     }
 
@@ -3631,9 +3709,13 @@
         if (!isQR && filtered.some(f => f.format !== 'QR' && f.value.includes(cand.value))) {
           continue;
         }
-        // 若同一垂直區段（y 接近）已經有更高可信度的 1D 條碼，則捨棄低可信度候選，防止雙段 CODE 39 被誤判
+        // 若同一垂直區段（y 接近）已經有更高可信度的 1D 條碼，則保留高可信度號碼，若其缺乏原圖裁切則補上原圖裁切
         const yThreshold = Math.max(24, imgHeight * 0.06);
-        if (!isQR && filtered.some(f => f.format !== 'QR' && Math.abs(f.y - cand.y) < yThreshold)) {
+        const sameRegion = !isQR ? filtered.find(f => f.format !== 'QR' && Math.abs(f.y - cand.y) < yThreshold) : null;
+        if (sameRegion) {
+          if (!sameRegion.qrImage && cand.qrImage) {
+            sameRegion.qrImage = cand.qrImage;
+          }
           continue;
         }
         filtered.push(cand);
