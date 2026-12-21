@@ -208,7 +208,7 @@
     </div>
   </div>
 
-  <!-- 檢視完整原圖 Modal（不裁切，支援雙指縮放 / 拖曳 / 雙擊放大） -->
+  <!-- 檢視完整原圖 Modal（不裁切，支援雙指縮放 / 拖曳 / 雙擊放大，右上角提供移至垃圾桶） -->
   <div id="originalImageModal" class="fixed inset-0 z-[10002] bg-black/95 hidden flex flex-col">
     <div class="flex items-center justify-between px-3 py-2.5 border-b border-slate-800 bg-slate-950/95 shrink-0 gap-2">
       <button type="button" onclick="closeOriginalImageModal()" class="flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm shrink-0">
@@ -219,16 +219,21 @@
         <div id="origImgModalTitle" class="text-sm font-bold text-white truncate">檢視原圖</div>
         <div class="text-[10px] text-slate-400 truncate">雙指縮放 · 拖曳移動 · 雙擊放大</div>
       </div>
-      <div class="flex items-center gap-1 shrink-0">
-        <button type="button" onclick="adjustOrigImgZoom(-0.5)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-white text-base font-black flex items-center justify-center" title="縮小">−</button>
-        <button type="button" id="origImgZoomBadge" onclick="resetOrigImgZoom()" class="px-2 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold min-w-[46px] text-center" title="點擊重置為 100%">100%</button>
-        <button type="button" onclick="adjustOrigImgZoom(0.5)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-white text-base font-black flex items-center justify-center" title="放大">＋</button>
-      </div>
+      <button type="button" id="origImgTrashBtn" onclick="trashCurrentOriginalImageItem()" class="hidden flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-bold text-xs shadow shrink-0 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+        <span id="origImgTrashBtnLabel">移至垃圾桶</span>
+      </button>
+      <div id="origImgTrashSpacer" class="w-16 shrink-0"></div>
     </div>
     <div id="origImgStage" class="flex-1 overflow-hidden flex items-center justify-center bg-black relative" style="touch-action: none;">
       <img id="origImgModalContent" src="" alt="完整原圖" draggable="false"
         class="max-w-full max-h-full w-auto h-auto object-contain rounded-lg select-none"
         style="transform: translate3d(0px, 0px, 0px) scale(1); transform-origin: center center; will-change: transform;">
+    </div>
+    <div class="px-4 py-2.5 border-t border-slate-800 bg-slate-950/95 shrink-0 flex items-center justify-center gap-3">
+      <button type="button" onclick="adjustOrigImgZoom(-0.5)" class="w-10 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-white text-lg font-black flex items-center justify-center" title="縮小">−</button>
+      <button type="button" id="origImgZoomBadge" onclick="resetOrigImgZoom()" class="px-3 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold min-w-[60px] text-center" title="點擊重置為 100%">100%</button>
+      <button type="button" onclick="adjustOrigImgZoom(0.5)" class="w-10 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-white text-lg font-black flex items-center justify-center" title="放大">＋</button>
     </div>
   </div>
 
@@ -1863,7 +1868,7 @@
         }
         card.onclick = () => {
           if (item.originalImage) {
-            openOriginalImageModalWithUrl(item.originalImage, item.title || '檢視原圖');
+            openOriginalImageModalWithUrl(item.originalImage, item.title || '檢視原圖', item.id);
           } else {
             const toast = document.getElementById('copyToast');
             if (toast) {
@@ -2641,28 +2646,97 @@
       });
     }
 
-    function openOriginalImageModalWithUrl(dataUrl, titleText = '檢視原圖') {
+    let currentOrigImgItemId = null;
+
+    function openOriginalImageModalWithUrl(dataUrl, titleText = '檢視原圖', itemId = null) {
       if (!dataUrl) return;
       const modal = document.getElementById('originalImageModal');
       const img = document.getElementById('origImgModalContent');
       const titleEl = document.getElementById('origImgModalTitle');
+      const trashBtn = document.getElementById('origImgTrashBtn');
+      const trashLbl = document.getElementById('origImgTrashBtnLabel');
+      const spacer = document.getElementById('origImgTrashSpacer');
       if (!modal || !img) return;
       if (titleEl) titleEl.textContent = titleText || '檢視原圖';
+      currentOrigImgItemId = itemId || null;
+
+      const targetItem = currentOrigImgItemId ? items.find(i => i.id === currentOrigImgItemId) : null;
+      let showBtn = false;
+      if (targetItem) {
+        if (currentUser && !isAdminUser()) {
+          if (!isProtectedCarrierItem(targetItem)) {
+            showBtn = true;
+            if (trashLbl) trashLbl.textContent = targetItem.usedBy ? '取消用完' : '已使用完畢';
+          }
+        } else {
+          showBtn = true;
+          if (trashLbl) trashLbl.textContent = targetItem.deleted ? '永久清除' : '移至垃圾桶';
+        }
+      }
+      if (trashBtn) trashBtn.classList.toggle('hidden', !showBtn);
+      if (spacer) spacer.classList.toggle('hidden', showBtn);
+
       initOrigImgZoomEvents();
       img.src = dataUrl;
       resetOrigImgZoom(false);
       modal.classList.remove('hidden');
     }
 
+    function trashCurrentOriginalImageItem() {
+      if (!currentOrigImgItemId) return;
+      const target = items.find(i => i.id === currentOrigImgItemId);
+      if (!target) {
+        closeOriginalImageModal();
+        return;
+      }
+
+      if (currentUser && !isAdminUser()) {
+        if (isProtectedCarrierItem(target)) return;
+        const idToReport = target.id;
+        const nextUsedState = !Boolean(target.usedBy);
+        closeOriginalImageModal();
+        memberReportUsed(idToReport, nextUsedState);
+        return;
+      }
+
+      const isAlreadyTrash = Boolean(target.deleted);
+      showConfirmDialog(
+        isAlreadyTrash ? '永久清除' : '移至垃圾桶',
+        isAlreadyTrash
+          ? `確定要將「${target.title || '此條碼'}」從垃圾桶永久清除嗎？清除後將無法復原。`
+          : `已使用完畢，確定要將「${target.title || '此條碼'}」（分類：${target.category || '未分類'}）移至垃圾桶嗎？`,
+        [
+          { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold' },
+          {
+            label: isAlreadyTrash ? '永久清除' : '移至垃圾桶',
+            className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
+            onClick: async () => {
+              if (isAlreadyTrash) {
+                await deleteOriginalImagesFromSupabase(target);
+                items = items.filter(i => i.id !== target.id);
+              } else {
+                items = items.map(i => (i.id === target.id ? { ...i, deleted: true, deletedAt: new Date().toISOString() } : i));
+              }
+              saveAll();
+              closeOriginalImageModal();
+              renderCategories();
+              renderCards();
+            }
+          }
+        ]
+      );
+    }
+
     function openCurrentFullscreenOriginalImage() {
       const item = fullscreenList[fullscreenIndex];
       if (!item || !item.originalImage) return;
-      openOriginalImageModalWithUrl(item.originalImage, item.title || '檢視原圖');
+      openOriginalImageModalWithUrl(item.originalImage, item.title || '檢視原圖', item.id);
     }
 
     function closeOriginalImageModal() {
       const modal = document.getElementById('originalImageModal');
       if (modal) modal.classList.add('hidden');
+      currentOrigImgItemId = null;
       resetOrigImgZoom(false);
     }
 
