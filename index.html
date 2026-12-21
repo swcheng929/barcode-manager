@@ -153,7 +153,7 @@
         <span id="countLabel">共 0 筆</span>
         <span id="categorySumBadge" class="hidden text-sm font-black text-amber-300 tracking-wide"></span>
       </div>
-      <span class="shrink-0">點擊卡片開啟「全螢幕直式亮碼」</span>
+      <span class="shrink-0">點擊卡片直接預覽原圖（支援觸控縮放）</span>
     </div>
     <div id="cardsGrid" class="grid grid-cols-1 gap-3.5"></div>
   </main>
@@ -1861,7 +1861,19 @@
         } else {
           card.className = 'bg-slate-900 border border-slate-800 hover:border-blue-500/60 rounded-2xl p-4 transition cursor-pointer shadow-sm';
         }
-        card.onclick = () => openFullscreen(idx);
+        card.onclick = () => {
+          if (item.originalImage) {
+            openOriginalImageModalWithUrl(item.originalImage, item.title || '檢視原圖');
+          } else {
+            const toast = document.getElementById('copyToast');
+            if (toast) {
+              toast.textContent = '⚠️ 此條碼尚未儲存原圖';
+              toast.classList.remove('hidden');
+              clearTimeout(window.__copyToastTimer);
+              window.__copyToastTimer = setTimeout(() => toast.classList.add('hidden'), 1800);
+            }
+          }
+        };
 
         const showCatBadge = isSearching || isTrashView;
         let actionsHtml = '';
