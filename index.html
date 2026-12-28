@@ -2647,6 +2647,7 @@
     }
 
     let currentOrigImgItemId = null;
+    let origImgHistoryPushed = false;
 
     function openOriginalImageModalWithUrl(dataUrl, titleText = '檢視原圖', itemId = null) {
       if (!dataUrl) return;
@@ -2679,7 +2680,14 @@
       initOrigImgZoomEvents();
       img.src = dataUrl;
       resetOrigImgZoom(false);
+      const wasHidden = modal.classList.contains('hidden');
       modal.classList.remove('hidden');
+      if (wasHidden && !origImgHistoryPushed) {
+        try {
+          history.pushState({ modal: 'originalImageModal' }, '');
+          origImgHistoryPushed = true;
+        } catch (e) {}
+      }
     }
 
     function trashCurrentOriginalImageItem() {
@@ -2733,12 +2741,40 @@
       openOriginalImageModalWithUrl(item.originalImage, item.title || '檢視原圖', item.id);
     }
 
-    function closeOriginalImageModal() {
+    function closeOriginalImageModal(fromPopState = false) {
       const modal = document.getElementById('originalImageModal');
       if (modal) modal.classList.add('hidden');
       currentOrigImgItemId = null;
       resetOrigImgZoom(false);
+      if (!fromPopState && origImgHistoryPushed) {
+        origImgHistoryPushed = false;
+        try {
+          if (history.state && history.state.modal === 'originalImageModal') {
+            history.back();
+          }
+        } catch (e) {}
+      } else if (fromPopState) {
+        origImgHistoryPushed = false;
+      }
     }
+
+    window.addEventListener('popstate', () => {
+      const confirmModal = document.getElementById('confirmModal');
+      const origModal = document.getElementById('originalImageModal');
+      if (origModal && !origModal.classList.contains('hidden')) {
+        if (confirmModal && !confirmModal.classList.contains('hidden')) {
+          confirmModal.classList.add('hidden');
+          try {
+            history.pushState({ modal: 'originalImageModal' }, '');
+            origImgHistoryPushed = true;
+          } catch (e) {}
+          return;
+        }
+        closeOriginalImageModal(true);
+      } else {
+        origImgHistoryPushed = false;
+      }
+    });
 
     function extractStoragePathFromItem(item) {
       if (!item) return '';
