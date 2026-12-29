@@ -2418,7 +2418,9 @@
       }
       listEl.innerHTML = '';
       adminMembersCache.forEach((m, idx) => {
-        const allowed = Array.isArray(m.allowed_categories) ? m.allowed_categories : [];
+        const rawAllowed = Array.isArray(m.allowed_categories) ? m.allowed_categories : [];
+        const allowed = rawAllowed.filter(c => categories.includes(c));
+        const staleCount = rawAllowed.length - allowed.length;
         const nick = (m.nickname || '').trim();
         const headerDisplay = nick ? `${nick} (${m.email})` : `未設定暱稱 (${m.email})`;
         const regDate = m.created_at ? new Date(m.created_at).toLocaleDateString('zh-TW') : '';
@@ -2439,7 +2441,7 @@
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="text-sm font-bold text-white break-all">${escapeHtml(headerDisplay)}</div>
-              <div class="text-[11px] text-slate-400 mt-0.5">註冊日期：${escapeHtml(regDate)} ｜ 已開通 ${allowed.length} 個目錄</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">註冊日期：${escapeHtml(regDate)} ｜ 已開通 ${allowed.length} 個目錄${staleCount > 0 ? ` <span class="text-amber-300">（另有 ${staleCount} 個已改名/刪除舊目錄，按儲存設定即自動清除）</span>` : ''}</div>
             </div>
             <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${allowed.length > 0 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}">
               ${allowed.length > 0 ? '已開通' : '待開通'}
@@ -2461,7 +2463,7 @@
         box.querySelectorAll('[data-cat-toggle]').forEach(btn => {
           btn.addEventListener('click', () => {
             const catName = btn.getAttribute('data-cat-toggle');
-            const curAllowed = Array.isArray(adminMembersCache[idx].allowed_categories) ? [...adminMembersCache[idx].allowed_categories] : [];
+            const curAllowed = (Array.isArray(adminMembersCache[idx].allowed_categories) ? adminMembersCache[idx].allowed_categories : []).filter(c => categories.includes(c));
             if (curAllowed.includes(catName)) {
               adminMembersCache[idx].allowed_categories = curAllowed.filter(c => c !== catName);
             } else {
@@ -2474,7 +2476,7 @@
 
         box.querySelector('[data-save-member="true"]').addEventListener('click', async () => {
           const newNick = box.querySelector('[data-nick-input="true"]').value.trim();
-          const newAllowed = adminMembersCache[idx].allowed_categories || [];
+          const newAllowed = (adminMembersCache[idx].allowed_categories || []).filter(c => categories.includes(c));
           const { error } = await sbClient
             .from('member_permissions')
             .update({ nickname: newNick, allowed_categories: newAllowed })
@@ -2484,6 +2486,7 @@
             return;
           }
           adminMembersCache[idx].nickname = newNick;
+          adminMembersCache[idx].allowed_categories = newAllowed;
           renderAdminMembersList();
           showAdminPermFeedback(`已儲存「${newNick ? newNick + ' (' + m.email + ')' : m.email}」的暱稱與 ${newAllowed.length} 個目錄權限！`, false);
         });
