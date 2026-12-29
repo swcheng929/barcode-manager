@@ -555,6 +555,95 @@
     const CAT_STORAGE_KEY = 'barcode_manager_v5_cats';
     const SB_CFG_KEY = 'barcode_manager_supabase_cfg';
     const STORAGE_BUCKET = 'barcode-images';
+    const ORIG_IMG_CACHE_NAME = 'barcode-orig-images-v1';
+
+    function isCacheableImageUrl(url) {
+      const s = String(url || '').trim();
+      return /^https?:\/\//i.test(s);
+    }
+
+    async function syncOriginalImagesOfflineCache(itemList) {
+      if (!('caches' in window)) return;
+      try {
+        const list = Array.isArray(itemList) ? itemList : [];
+        const validUrls = new Set(
+          list.map(it => String((it && it.originalImage) || '').trim()).filter(isCacheableImageUrl)
+        );
+        const cache = await caches.open(ORIG_IMG_CACHE_NAME);
+
+        // 1. 自動清除已不存在、已永久刪除或已被收回權限的失效快取圖片
+        const existingKeys = await cache.keys();
+        for (const req of existingKeys) {
+          if (!validUrls.has(req.url)) {
+            await cache.delete(req);
+          }
+        }
+
+        // 2. 在背景下載並快取尚未儲存到手機的原圖（供離線查看）
+        if (!navigator.onLine) return;
+        for (const url of validUrls) {
+          try {
+            const hit = await cache.match(url);
+            if (!hit) {
+              const resp = await fetch(url, { mode: 'cors' });
+              if (resp && resp.ok) {
+                await cache.put(url, resp.clone());
+              }
+            }
+          } catch (fetchErr) {
+            // 單張圖片抓取失敗不中斷整體快取流程
+          }
+        }
+      } catch (e) {
+        console.warn('同步離線原圖快取失敗:', e);
+      }
+    }
+
+    async function removeOriginalImagesFromOfflineCache(targetItems) {
+      if (!('caches' in window)) return;
+      try {
+        const list = Array.isArray(targetItems) ? targetItems : [targetItems];
+        const urls = [...new Set(list.map(it => String((it && it.originalImage) || '').trim()).filter(isCacheableImageUrl))];
+        if (!urls.length) return;
+        const cache = await caches.open(ORIG_IMG_CACHE_NAME);
+        for (const url of urls) {
+          await cache.delete(url);
+        }
+      } catch (e) {
+        console.warn('移除離線原圖快取失敗:', e);
+      }
+    }
+
+    async function clearAllOriginalImagesOfflineCache() {
+      if (!('caches' in window)) return;
+      try {
+        await caches.delete(ORIG_IMG_CACHE_NAME);
+      } catch (e) {}
+    }
+
+    async function resolveOriginalImageDisplayUrl(rawUrl) {
+      const url = String(rawUrl || '').trim();
+      if (!url || url.startsWith('data:') || !('caches' in window)) {
+        return { src: url, isObjectUrl: false };
+      }
+      try {
+        const cache = await caches.open(ORIG_IMG_CACHE_NAME);
+        const cachedResp = await cache.match(url);
+        if (cachedResp) {
+          const blob = await cachedResp.blob();
+          return { src: URL.createObjectURL(blob), isObjectUrl: true };
+        }
+        // 若尚未快取且目前有網路，背景補抓一份
+        if (navigator.onLine) {
+          fetch(url, { mode: 'cors' }).then(async resp => {
+            if (resp && resp.ok) {
+              await cache.put(url, resp.clone());
+            }
+          }).catch(() => {});
+        }
+      } catch (e) {}
+      return { src: url, isObjectUrl: false };
+    }
     const DEFAULT_CATS = ['發票載具條碼', '7-11 商品卡'];
 
     const SUM_CATS_KEY = 'barcode_manager_v5_sum_cats';
@@ -849,6 +938,7 @@
         currentCategory = categories[0];
         localStorage.removeItem(STORAGE_KEY);
         localStorage.removeItem(CAT_STORAGE_KEY);
+        clearAllOriginalImagesOfflineCache();
       }
       updateCloudUI();
       renderCategories();
@@ -930,6 +1020,7 @@
           renderCategories();
           renderCards();
           updateCloudUI('☁️ 已同步');
+          syncOriginalImagesOfflineCache(items);
           if (notify) showCloudFeedback(`已從雲端主庫同步載入 ${items.length} 筆條碼！`, false);
         } else {
           await pushToCloud(notify);
@@ -959,6 +1050,7 @@
         renderCategories();
         renderCards();
         updateCloudUI('☁️ 已同步');
+        syncOriginalImagesOfflineCache(items);
         if (notify) {
           showCloudFeedback(
             categories.length > 0
@@ -1112,6 +1204,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
       localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(categories));
       updateAdminPendingIndicators();
+      syncOriginalImagesOfflineCache(items);
       if (sbClient && currentUser && isAdminUser()) {
         updateCloudUI('☁️ 同步中...');
         clearTimeout(syncTimer);
@@ -2647,6 +2740,7 @@
     }
 
     let currentOrigImgItemId = null;
+    let currentOrigImgObjectUrl = '';
     let origImgHistoryPushed = false;
 
     function openOriginalImageModalWithUrl(dataUrl, titleText = '檢視原圖', itemId = null) {
@@ -2678,7 +2772,21 @@
       if (spacer) spacer.classList.toggle('hidden', showBtn);
 
       initOrigImgZoomEvents();
+      if (currentOrigImgObjectUrl) {
+        URL.revokeObjectURL(currentOrigImgObjectUrl);
+        currentOrigImgObjectUrl = '';
+      }
       img.src = dataUrl;
+      resolveOriginalImageDisplayUrl(dataUrl).then(res => {
+        if (modal.classList.contains('hidden')) {
+          if (res.isObjectUrl) URL.revokeObjectURL(res.src);
+          return;
+        }
+        if (res.isObjectUrl) {
+          currentOrigImgObjectUrl = res.src;
+          img.src = res.src;
+        }
+      });
       resetOrigImgZoom(false);
       const wasHidden = modal.classList.contains('hidden');
       modal.classList.remove('hidden');
@@ -2745,6 +2853,10 @@
       const modal = document.getElementById('originalImageModal');
       if (modal) modal.classList.add('hidden');
       currentOrigImgItemId = null;
+      if (currentOrigImgObjectUrl) {
+        URL.revokeObjectURL(currentOrigImgObjectUrl);
+        currentOrigImgObjectUrl = '';
+      }
       resetOrigImgZoom(false);
       if (!fromPopState && origImgHistoryPushed) {
         origImgHistoryPushed = false;
@@ -2791,8 +2903,9 @@
     }
 
     async function deleteOriginalImagesFromSupabase(targetItems) {
-      if (!sbClient || !currentUser || !isAdminUser()) return;
       const list = Array.isArray(targetItems) ? targetItems : [targetItems];
+      await removeOriginalImagesFromOfflineCache(list);
+      if (!sbClient || !currentUser || !isAdminUser()) return;
       const paths = [...new Set(list.map(extractStoragePathFromItem).filter(Boolean))];
       if (!paths.length) return;
       try {
