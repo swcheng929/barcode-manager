@@ -4701,6 +4701,15 @@
     renderCategories();
     renderCards();
     initSupabase();
+
+    // 註冊離線 Service Worker（支援完全關閉網頁後離線重開）
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('Service Worker 註冊失敗:', err);
+        });
+      });
+    }
   </script>
 </body>
 </html>
