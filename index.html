@@ -57,8 +57,8 @@
   <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3">
     <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
-        <div id="appVersionBadge" class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/30 shrink-0" title="目前版本：v46">
-          <span class="text-white text-xs font-black tracking-tight leading-none">v46</span>
+        <div id="appVersionBadge" class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/30 shrink-0" title="目前版本：v47">
+          <span class="text-white text-xs font-black tracking-tight leading-none">v47</span>
         </div>
         <div class="truncate">
           <div class="flex items-center gap-1.5">
@@ -554,6 +554,112 @@
     const SB_CFG_KEY = 'barcode_manager_supabase_cfg';
     const STORAGE_BUCKET = 'barcode-images';
     const ORIG_IMG_CACHE_NAME = 'barcode-orig-images-v1';
+    const PENDING_USED_QUEUE_KEY = 'barcode_manager_v5_pending_used_queue';
+
+    function getPendingUsedQueue() {
+      try {
+        const q = JSON.parse(localStorage.getItem(PENDING_USED_QUEUE_KEY) || '{}');
+        return (q && typeof q === 'object' && !Array.isArray(q)) ? q : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function savePendingUsedQueue(queue) {
+      try {
+        localStorage.setItem(PENDING_USED_QUEUE_KEY, JSON.stringify(queue || {}));
+      } catch (e) {}
+    }
+
+    function queueMemberUsedAction(itemId, isUsed) {
+      const q = getPendingUsedQueue();
+      const nowIso = new Date().toISOString();
+      const actor = memberNickname || (currentUser && currentUser.email) || '成員';
+      q[itemId] = { isUsed: Boolean(isUsed), at: nowIso, by: actor };
+      savePendingUsedQueue(q);
+
+      items = items.map(it => {
+        if (it.id !== itemId) return it;
+        return {
+          ...it,
+          usedBy: isUsed ? actor : '',
+          usedAt: isUsed ? nowIso : '',
+          pendingOfflineUsed: true
+        };
+      });
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      } catch (e) {}
+      renderCards();
+    }
+
+    function clearPendingUsedAction(itemId) {
+      const q = getPendingUsedQueue();
+      if (itemId in q) {
+        delete q[itemId];
+        savePendingUsedQueue(q);
+      }
+    }
+
+    function applyPendingUsedQueueToItems(itemList) {
+      const q = getPendingUsedQueue();
+      const keys = Object.keys(q);
+      if (!keys.length) return itemList;
+      return itemList.map(it => {
+        const pending = q[it.id];
+        if (!pending) return it;
+        return {
+          ...it,
+          usedBy: pending.isUsed ? (pending.by || (currentUser && currentUser.email) || '成員') : '',
+          usedAt: pending.isUsed ? (pending.at || new Date().toISOString()) : '',
+          pendingOfflineUsed: true
+        };
+      });
+    }
+
+    async function flushPendingUsedQueue() {
+      if (!sbClient || !currentUser || isAdminUser() || !navigator.onLine) {
+        return { flushedCount: 0, failedCount: 0 };
+      }
+      const q = getPendingUsedQueue();
+      const ids = Object.keys(q);
+      if (!ids.length) return { flushedCount: 0, failedCount: 0 };
+
+      let flushedCount = 0;
+      let failedCount = 0;
+      for (const itemId of ids) {
+        const act = q[itemId];
+        if (!act) {
+          delete q[itemId];
+          continue;
+        }
+        try {
+          const { error } = await sbClient.rpc('member_mark_item_used', {
+            p_item_id: itemId,
+            p_is_used: Boolean(act.isUsed)
+          });
+          if (!error) {
+            delete q[itemId];
+            flushedCount++;
+          } else {
+            failedCount++;
+          }
+        } catch (e) {
+          failedCount++;
+        }
+      }
+      savePendingUsedQueue(q);
+      return { flushedCount, failedCount };
+    }
+
+    function showQuickToast(msg, duration = 2200) {
+      const toast = document.getElementById('copyToast');
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(window.__copyToastTimer);
+      window.__copyToastTimer = setTimeout(() => toast.classList.add('hidden'), duration);
+    }
 
     function isCacheableImageUrl(url) {
       const s = String(url || '').trim();
@@ -940,6 +1046,7 @@
         currentCategory = categories[0];
         localStorage.removeItem(STORAGE_KEY);
         localStorage.removeItem(CAT_STORAGE_KEY);
+        localStorage.removeItem(PENDING_USED_QUEUE_KEY);
         clearAllOriginalImagesOfflineCache();
       }
       updateCloudUI();
@@ -1028,7 +1135,9 @@
           await pushToCloud(notify);
         }
       } else {
-        // 一般註冊成員：透過安全 RPC 僅取得被管理者勾選開放的目錄與條碼
+        // 一般註冊成員：若有離線暫存的「已使用/取消」回報，先自動補送給管理者
+        const flushRes = await flushPendingUsedQueue();
+        // 透過安全 RPC 僅取得被管理者勾選開放的目錄與條碼
         const { data, error } = await sbClient.rpc('get_member_shared_vault');
         if (error) {
           updateCloudUI('⚠️ 讀取失敗');
@@ -1043,7 +1152,7 @@
           copyEnabledCategories = payload.copy_categories;
           localStorage.setItem(COPY_CATS_KEY, JSON.stringify(copyEnabledCategories));
         }
-        items = Array.isArray(payload.items) ? payload.items : [];
+        items = applyPendingUsedQueueToItems(Array.isArray(payload.items) ? payload.items : []);
         if (!categories.includes(currentCategory)) {
           currentCategory = categories[0] || '';
         }
@@ -1053,10 +1162,14 @@
         renderCards();
         updateCloudUI('☁️ 已同步');
         syncOriginalImagesOfflineCache(items);
+        if (flushRes && flushRes.flushedCount > 0) {
+          showQuickToast(`✓ 已補送 ${flushRes.flushedCount} 筆離線用完回報給管理員`, 2600);
+        }
         if (notify) {
+          const flushedMsg = flushRes && flushRes.flushedCount > 0 ? `（並已補送 ${flushRes.flushedCount} 筆離線回報）` : '';
           showCloudFeedback(
             categories.length > 0
-              ? `已同步！目前開放 ${categories.length} 個目錄、共 ${items.length} 張條碼。`
+              ? `已同步！目前開放 ${categories.length} 個目錄、共 ${items.length} 張條碼。${flushedMsg}`
               : '帳號已連線，目前管理員尚未開通任何目錄給您。',
             false
           );
@@ -2043,11 +2156,18 @@
               </div>
             `;
           } else {
-            usedBannerHtml = `
+            const isOfflineQueued = Boolean(item.pendingOfflineUsed || getPendingUsedQueue()[item.id]);
+            usedBannerHtml = isOfflineQueued
+              ? `
+              <div class="mb-2.5 px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-xs text-amber-200 font-semibold">
+                📶 已離線記錄使用完畢（${escapeHtml(timeStr)}），連網後將自動通知管理員
+              </div>
+              `
+              : `
               <div class="mb-2.5 px-3 py-1.5 rounded-xl bg-slate-800/90 border border-slate-700 text-xs text-amber-300 font-semibold">
                 ⏳ 您已回報使用完畢（${escapeHtml(timeStr)}），等待管理員確認清除
               </div>
-            `;
+              `;
           }
         }
 
@@ -2261,15 +2381,27 @@
             label: isUsed ? '確定回報' : '確定取消',
             className: `px-4 py-2 rounded-xl ${isUsed ? 'bg-rose-600' : 'bg-blue-600'} text-white text-sm font-bold`,
             onClick: async () => {
-              const { error } = await sbClient.rpc('member_mark_item_used', {
-                p_item_id: id,
-                p_is_used: isUsed
-              });
-              if (error) {
-                showConfirmDialog('回報失敗', error.message, [{ label: '關閉', className: 'px-4 py-2 rounded-xl bg-slate-800 text-white text-sm' }]);
+              if (!navigator.onLine) {
+                queueMemberUsedAction(id, isUsed);
+                showQuickToast(isUsed ? '📶 已離線記錄用完，連網後將自動通知管理員' : '📶 已離線記錄取消，連網後將自動同步', 2500);
                 return;
               }
-              await pullFromCloud(false);
+              try {
+                const { error } = await sbClient.rpc('member_mark_item_used', {
+                  p_item_id: id,
+                  p_is_used: isUsed
+                });
+                if (error) {
+                  queueMemberUsedAction(id, isUsed);
+                  showQuickToast('⚠️ 暫時無法連線，已記錄於手機，連網後自動補送', 2500);
+                  return;
+                }
+                clearPendingUsedAction(id);
+                await pullFromCloud(false);
+              } catch (netErr) {
+                queueMemberUsedAction(id, isUsed);
+                showQuickToast('⚠️ 網路不穩，已記錄於手機，連網後自動補送', 2500);
+              }
             }
           }
         ]
@@ -4699,6 +4831,13 @@
       reader.readAsText(file);
       event.target.value = '';
     }
+
+    // 網路恢復時自動補送離線回報並同步最新清單
+    window.addEventListener('online', () => {
+      if (sbClient && currentUser && !isAdminUser()) {
+        pullFromCloud(false);
+      }
+    });
 
     renderCategories();
     renderCards();
