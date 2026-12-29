@@ -748,11 +748,15 @@
         sbClient.auth.getSession().then(({ data }) => {
           currentUser = data?.session?.user || null;
           updateCloudUI();
+          renderCategories();
+          renderCards();
           if (currentUser) pullFromCloud(false);
         });
         sbClient.auth.onAuthStateChange((_event, session) => {
           currentUser = session?.user || null;
           updateCloudUI();
+          renderCategories();
+          renderCards();
         });
       } else {
         sbClient = null;
